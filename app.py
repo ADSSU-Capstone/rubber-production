@@ -48,7 +48,7 @@ h1, h2, h3, h4 { color: #1e3a8a; font-weight: 700; }
 VALID_BARANGAYS = {"San Andres", "Consuelo", "Imelda", "Bun.Brook", "San Teodoro"}
 VALID_VARIETIES = {"RRIM 600", "PB 280"}
 BARANGAY_ALIASES = {
-    "bun.brrook": "Bun.Brook", "bunbrook": "Bun.Brook", "bun.brook": "Bun.Brook",
+    "bun.brrook": "Bun.Brook", "bunbrook": "Bun.Brook", "bun.brook": "Bun.Brook", "bunawan brook": "Bun.Brook",
     "santeodoro": "San Teodoro", "san teodoro": "San Teodoro",
     "sanandres": "San Andres", "san andres": "San Andres",
     "consuelo": "Consuelo", "imelda": "Imelda",
@@ -89,294 +89,53 @@ def _normalize_variety(name):
         if s.upper().replace(" ", "") == v.upper().replace(" ", ""): return v
     return "Unknown"
 
-EXAMPLE_DATA = """July 2024|Sahay|Jerry||San Andres|RRIM 600|480||2000
-July 2024|Sagrado|Improso||San Andres|RRIM 600|35000||5000
-July 2024|Roilo|Sheena|N.|San Andres|RRIM 600|480||
-July 2024|Sanggo|Jerson||San Andres|RRIM 600|960||
-July 2024|Ayangod|Carlina|D.|San Andres|RRIM 600|960||
-July 2024|Dacuag|Carmelita||San Andres|RRIM 600|480||
-July 2024|Gantalao|Corry|D.|San Andres|RRIM 600|480||
-July 2024|Dicang|Dormita|B|San Andres|RRIM 600|720||
-July 2024|Rein|Jason||San Andres|RRIM 600|480||200
-July 2024|Jimenez|Danilo||San Andres|RRIM 600|1440||500
-July 2024|Ayangod|Semon||San Andres|RRIM 600|720||
-July 2024|Sabangan|Litto||San Andres|RRIM 600|480||
-July 2024|Ocat|Juliet||San Andres|RRIM 600|240||
-July 2024|Dela Cruz|Ludivina||San Andres|RRIM 600|240||
-July 2024|Ayangod|kim||San Andres|RRIM 600|720||
-July 2024|Banno|Domingo||San Andres|RRIM 600|480||100
-July 2024|Mangibin|Leaster John||San Andres|RRIM 600|480||
-July 2024|Mollaneda|Rona Joy||San Andres|RRIM 600|480||110
-July 2024|Cayabas|Martina||San Andres|RRIM 600|480||90
-July 2024|Ayangod|Myrna||San Andres|RRIM 600|960||
-July 2024|Ayangod|Joeredella|T.|San Andres|RRIM 600|240||
-July 2024|Mateo|Noel||San Andres|RRIM 600|720||
-July 2024|Mateo|Caridad||San Andres|RRIM 600|720||
-July 2024|Banno|Emmanuel||San Andres|RRIM 600|720||110
-July 2024|Gula|Efren|M|San Andres|RRIM 600|240||80
-July 2024|Magoncia|Jose|R.|San Andres|RRIM 600|240||105
-July 2024|Ocat|Ronel|S.|San Andres|RRIM 600|240||70
-July 2024|Crodua|charigine|E.|San Andres|RRIM 600|480||100
-July 2024|Valdez|Benjamin|Q.|San Andres|RRIM 600|240||90
-July 2024|Sentillas|Gilbert|N.|San Andres|RRIM 600|960||300
-July 2024|Roilo|Jhon Lerenz|N.|San Andres|RRIM 600|1680||700
-July 2024|Roilo|Henry|J.|San Andres|RRIM 600|1440||350
-July 2024|Roda|Jerry|C.|San Andres|RRIM 600|480||
-July 2024|Roda|Rodito Jr|C.|San Andres|RRIM 600|480||150
-July 2024|Roda|Dennis|C.|San Andres|RRIM 600|480||120
-July 2024|Escototo|Jesoniel|C.|San Andres|RRIM 600|480||
-July 2024|Mangibin|Emily|M.|San Andres|RRIM 600|480||500
-July 2024|Claro|Pepsinilla|T.|San Andres|RRIM 600|1440||600
-July 2024|Salas|Candelario|H.|San Andres|RRIM 600|1440||350
-July 2024|Palagan|Mary Ann|D.|San Andres|RRIM 600|720||260
-July 2024|Bisoy|Norjon|D.|San Andres|RRIM 600|480||300
-July 2024|Domingo|Danilo|P.|San Andres|RRIM 600|720||200
-July 2024|Magoncia|Roberto 111|C.|San Andres|RRIM 600|960||150
-July 2024|Walley|Marlon||San Andres|RRIM 600|480||180
-July 2024|Galagala|Narciso||Consuelo|PB 280|1920||100
-July 2024|Manog|Rolando||Consuelo|RRIM 600|240||
-July 2024|Lozada|Melchor||Consuelo|RRIM 600|240||100
-July 2024|Buenaflor|Herbert||Consuelo|RRIM 600|1440||400
-July 2024|Galagala|Joseph||Consuelo|PB 280|960||350
-July 2024|Galagala|Mamerto||Consuelo|PB 280|960||100
-July 2024|Duhaylungsod|Sary||Consuelo|RRIM 600|480||900
-July 2024|Mique|Arsenio||Consuelo|RRIM 600|480||300
-July 2024|Galagala|Emelio||Consuelo|PB 280|1440||230
-July 2024|Osic|Ronnie||Consuelo|RRIM 600|720||100
-July 2024|Galos|Simplicio||Consuelo|RRIM 600|480||
-July 2024|Escatron|Elden||Consuelo|RRIM 600|480||1400
-July 2024|Blagantio|Ruth|I.|Consuelo|RRIM 600|6240||180
-July 2024|Undag|Malaquias||Consuelo|RRIM 600|720||
-July 2024|Casinto|Rolando||Consuelo|RRIM 600|360||
-July 2024|Ramos|Alma||Consuelo|RRIM 600|360||80
-July 2024|Dawing|Rodrigo||Imelda|RRIM 600|500||150
-July 2024|Alejo|Manuel Sr.||Imelda|RRIM 600|250||
-July 2024|Dawing|Ruth||Imelda|RRIM 600|500||100
-July 2024|Siploc|norma||Imelda|RRIM 600|875||180
-July 2024|Alejo|Romulo|H|Imelda|RRIM 600|250||100
-July 2024|Dicang|lydia|B|Imelda|RRIM 600|100||80
-July 2024|Danquis|Lourdes|B|Imelda|RRIM 600|70||80
-July 2024|Salut|Jovita|B|Imelda|RRIM 600|100||
-July 2024|Donaire|Elenita||Imelda|RRIM 600|500||
-July 2024|Calixtro|Elmer|B|Imelda|RRIM 600|1000||
-July 2024|Vellarmino|Esteban,JR.|G.|Imelda|RRIM 600|1000||300
-July 2024|Calixtro|Rolando|B|Imelda|RRIM 600|960||
-July 2024|Cason|Marlyn|T|Imelda|RRIM 600|480||
-July 2024|Mabandos|Melanie|P|Imelda|RRIM 600|960||180
-July 2024|Vellarmino|Gerry|G|Imelda|RRIM 600|480||
-July 2024|Dumalagan|Judith|P.|Imelda|RRIM 600|720||
-July 2024|Allawan|Reymark|C|Imelda|RRIM 600|1440||
-July 2024|Donaire|Jennelyn|G|Imelda|RRIM 600|480||
-July 2024|Tudtud|Federico|P|Imelda|RRIM 600|480||
-July 2024|Calixtro|Charamy|E|Imelda|RRIM 600|480||
-July 2024|Fuentes|Mere Irish||Imelda|RRIM 600|480||
-July 2024|Tadle|Arlene||Imelda|RRIM 600|480||
-July 2024|Lastra|Arante|D.|Imelda|RRIM 600|1920||
-July 2024|Equipelag|Haide||Imelda|RRIM 600|240||
-July 2024|Corpin|Leonida|V|Imelda|RRIM 600|960||
-July 2024|Villarmino|Jerson|B|Imelda|RRIM 600|960||
-July 2024|Oroc|Cristita|A|Imelda|RRIM 600|1440||
-July 2024|Oroc|Marilyn|C|Imelda|RRIM 600|480||
-July 2024|Acebuche|MaryRose|V|Imelda|RRIM 600|960||
-July 2024|Oroc|Erico|A|Imelda|RRIM 600|1440||
-July 2024|Fuentes|Johna||Imelda|RRIM 600|960||
-July 2024|Acebuche|Rowena|V|Imelda|RRIM 600|4800||
-July 2024|Villarmino|Jegger||Imelda|RRIM 600|480||
-July 2024|Amalio|Reynalen|L|Imelda|RRIM 600|480||
-July 2024|Geraldes|Roselyn|T|Imelda|RRIM 600|960||
-July 2024|Saldo|Cora||Imelda|RRIM 600|960||
-July 2024|Marajay|Amalio||Imelda|RRIM 600|240||
-July 2024|Villarmino|Delia||Imelda|RRIM 600|960||
-July 2024|Amalio|Richard|A|Imelda|RRIM 600|480||
-July 2024|Calixtro|Joemar|A|Imelda|RRIM 600|480||
-July 2024|Ayagina|Marcila|A|Imelda|RRIM 600|960||
-July 2024|Emboto|Bienvinida|M.|Imelda|RRIM 600|960||
-July 2024|Pelegrino|Janeth||Imelda|RRIM 600|144||
-July 2024|Amalio|Lolina||Imelda|RRIM 600|1440||
-July 2024|Amalio|Jeokie|A|Imelda|RRIM 600|480||
-July 2024|Dote|Edna||Bun.Brook|RRIM 600|1920||300
-July 2024|Bartolome|Fresco||Bun.Brook|RRIM 600|1560||450
-July 2024|Flores|Fernando|S|Bun.Brook|RRIM 600|960||310
-July 2024|Muring|Julieto|G|Bun.Brook|RRIM 600|960||
-July 2024|Ildefonso|Elvie|L|Bun.Brook|RRIM 600|480||
-July 2024|Espaňola|Ma.Fe Theresa|L|Bun.Brook|RRIM 600|360||
-July 2024|Lapeňa|Eliza|A|Bun.Brook|RRIM 600|480||
-July 2024|Espaňola|Nonilo|A|Bun.Brook|RRIM 600|480||
-July 2024|Isod|Lily|A|Bun.Brook|RRIM 600|960||200
-July 2024|Kusong|Cynthia|C|Bun.Brook|RRIM 600|1440||
-July 2024|Conijar|Robert|P|Bun.Brook|RRIM 600|480||
-July 2024|Josol|Charita|E|Bun.Brook|RRIM 600|960||100
-July 2024|Butaslac|Jessielyn||San Teodoro|RRIM 600|1200||
-July 2024|Tonlay|Lucy||San Teodoro|RRIM 600|2160||
-July 2024|Baron|Dolce||San Teodoro|RRIM 600|2400||350
-July 2024|Gilloagan|Diego||San Teodoro|RRIM 600|2304||
-July 2024|Garsuta|Sergio|A|San Teodoro|RRIM 600|1440||
-July 2024|Marapao|Seme Tortor||San Teodoro|RRIM 600|2880||500
-January 2025|Walley|Juvy||San Andres|RRIM 600|480||200
-January 2025|Walley|Mario||San Andres|RRIM 600|480||150
-January 2025|Beato|Nemesio||San Andres|RRIM 600|480||
-January 2025|Danguis|Merry Joy|Y.|San Andres|RRIM 600|240||100
-January 2025|Yesan|Marlyn|D.|San Andres|RRIM 600|480||1500
-January 2025|Zamora|Alberto||San Andres|RRIM 600|5760||2000
-January 2025|Ibarra Sr.|Rene|D.|San Andres|RRIM 600|1440||
-January 2025|Quilly|Ruel||San Andres|RRIM 600|384||130
-January 2025|Quilly|Christopher||San Andres|RRIM 600|576||180
-January 2025|Quilly|Roberth||San Andres|RRIM 600|720||150
-January 2025|lumbab|Julieto||San Andres|RRIM 600|4800||1500
-January 2025|Atibagos|Sonny||San Andres|RRIM 600|3840||500
-January 2025|Sentillas|Elvira|N.|San Andres|RRIM 600|2880||500
-January 2025|Parcon|Tata||San Andres|RRIM 600|480||600
-January 2025|Cabilin|Gondielina||San Andres|RRIM 600|2880||150
-January 2025|Zacarias|Arniel||San Andres|RRIM 600|960||
-January 2025|Ursola|Nenita||San Andres|RRIM 600|480||
-January 2025|Campo Jr.|Jose|T.|San Andres|RRIM 600|960||
-January 2025|Campo Jr.|Marcelino|T..|San Andres|RRIM 600|2400||
-January 2025|Macadaya|Eglen||San Andres|RRIM 600|960||
-January 2025|Campo Jr.|Ramon|T.|San Andres|RRIM 600|960||
-January 2025|Nuňez|Lucy||San Andres|RRIM 600|1920||
-January 2025|Roilo|Liza|N.|San Andres|RRIM 600|4800||
-January 2025|Chavit|Levy||San Andres|RRIM 600|1440||
-January 2025|Meranda|Mario||San Andres|RRIM 600|1440||
-January 2025|Delapeňa Sr|Ruelito|A.|San Andres|RRIM 600|2400||
-January 2025|Petallar|Alberto|S.|San Andres|RRIM 600|864||
-January 2025|Nalam|Niel||San Andres|RRIM 600|2400||
-January 2025|Binguan|Rojama||San Andres|RRIM 600|960||
-January 2025|Riparip|Mayonnete|T.|San Andres|RRIM 600|720||
-January 2025|Awa|Laila||San Andres|RRIM 600|480||
-January 2025|Tajanlangit|Danilo|M.|San Andres|RRIM 600|1440||
-January 2025|Granada|Erlindo||San Andres|RRIM 600|960||
-January 2025|Granada|Arjel||San Andres|RRIM 600|480||
-January 2025|Villanueva|Thaddeus||San Andres|RRIM 600|1440||
-January 2025|Rosendo|Camarin||San Andres|RRIM 600|3840||
-January 2025|Belar|Ramon||San Andres|RRIM 600|480||
-January 2025|Nuňez|Bartolome||San Andres|RRIM 600|480||
-January 2025|Belar|Geraldo||San Andres|RRIM 600|480||
-January 2025|Belar|Fausto||San Andres|RRIM 600|240||
-January 2025|Muňoz|Rico||San Andres|RRIM 600|1440||
-January 2025|Ayala|Henry||San Andres|RRIM 600|1440||
-January 2025|Lacaza|Andres||San Andres|RRIM 600|240||
-January 2025|Sahay|Nonoy||San Andres|RRIM 600|480||
-January 2025|Dagdag|Sharon||San Andres|RRIM 600|15360||28480
-January 2025|Sitoza|Marites||Consuelo|RRIM 600|360||90
-January 2025|Delacrus|Judith|S.|Consuelo|RRIM 600|432||100
-January 2025|Delacrus|Sherly|S.|Consuelo|RRIM 600|432||
-January 2025|Silvano|Marivic||Consuelo|RRIM 600|432||
-January 2025|Bermudes|Rome||Consuelo|RRIM 600|720||300
-January 2025|Calido|Arman||Consuelo|RRIM 600|1296||500
-January 2025|Sangrador|Jose||Consuelo|RRIM 600|1200||500
-January 2025|Maloloy-on|Gregorio||Consuelo|RRIM 600|1920||150
-January 2025|Arana|Melvar||Consuelo|RRIM 600|480||130
-January 2025|Arana|Jimley||Consuelo|RRIM 600|720||
-January 2025|Tabo-Tabo|Nelvin||Consuelo|RRIM 600|480||
-January 2025|Dionero|Mary Jane||Consuelo|RRIM 600|480||
-January 2025|Arana|Jandie||Consuelo|RRIM 600|480||110
-January 2025|Dionero|Cristine||Consuelo|RRIM 600|480||210
-January 2025|Cabriadas|Emmanuel||Consuelo|RRIM 600|960||
-January 2025|Capistrano|Joy||Consuelo|RRIM 600|720||
-January 2025|Galos|Wilma||Consuelo|RRIM 600|960||
-January 2025|Medina|Gilda||Imelda|RRIM 600|480||
-January 2025|Anno|Jovelyn|P|Imelda|RRIM 600|500||
-January 2025|Alayon|Loreta|B|Imelda|RRIM 600|250||
-January 2025|Alejo|Shirly|A|Imelda|RRIM 600|125||
-January 2025|Anteg|Julio|P|Imelda|RRIM 600|125||
-January 2025|Arquinez|Isagani|B|Imelda|RRIM 600|125||
-January 2025|Arquinez|Ricardo|B|Imelda|RRIM 600|130||
-January 2025|Badua|Francisca|M|Imelda|RRIM 600|250||
-January 2025|Badua|Leonito|V|Imelda|RRIM 600|125||
-January 2025|Badua|Rodrigo|V|Imelda|RRIM 600|125||
-January 2025|Badua|Rubin|S|Imelda|RRIM 600|125||
-January 2025|Bisoy|Felicidad|A|Imelda|RRIM 600|165||
-January 2025|Bistoyong|Mavic|G|Imelda|RRIM 600|1050||
-January 2025|Dawing|Rosemarie|L|Imelda|RRIM 600|375||
-January 2025|Guitilin|David|P|Imelda|RRIM 600|375||
-January 2025|Goloran|Jenisa|A|Imelda|RRIM 600|130||
-January 2025|Guitelin|Benito|P|Imelda|RRIM 600|100||
-January 2025|Lozano|Pelagia|G|Imelda|RRIM 600|250||
-January 2025|Qulaman|Wilson|B|Imelda|RRIM 600|1500||
-January 2025|Ragusta|Judith||Imelda|RRIM 600|1500||
-January 2025|Qulaman|Cristie|L|Imelda|RRIM 600|875||
-January 2025|Suarez|Evelyn|D.|Imelda|RRIM 600|500||
-January 2025|Oroc|Erico|.|Imelda|RRIM 600|100||
-January 2025|Amalio|Juliano||Imelda|RRIM 600|105||
-January 2025|Genelza|Reneboy||Imelda|RRIM 600|125||
-January 2025|Alamada|Lolita||Imelda|RRIM 600|140||
-January 2025|Fuentes|Johna||Imelda|RRIM 600|125||
-January 2025|Tudtud|Federico||Imelda|RRIM 600|125||
-January 2025|Agustines|Julius||Imelda|RRIM 600|100||
-January 2025|Abadingo|Jamilo||Imelda|RRIM 600|2500||
-January 2025|Alipio|Radsne||Imelda|RRIM 600|250||
-January 2025|Amalio|Richard||Imelda|RRIM 600|250||
-January 2025|Ettagonde|Jostino||Imelda|RRIM 600|100||
-January 2025|Guingge|Jerry||Imelda|RRIM 600|125||
-January 2025|Liba|Rodrigo||Imelda|RRIM 600|100||
-January 2025|Paculba|Antonio||Imelda|RRIM 600|100||
-January 2025|Tadle|Juliano||Imelda|RRIM 600|125||
-January 2025|Villarmino|Esteban||Imelda|RRIM 600|100||
-January 2025|Guinge|Lovely||Imelda|RRIM 600|125||
-January 2025|Cordin|Leonida||Imelda|RRIM 600|125||
-January 2025|Fuentes|Marikris||Imelda|RRIM 600|125||
-January 2025|Fuentes|Joande||Imelda|RRIM 600|125||
-January 2025|Geraldes|Reneboy||Imelda|RRIM 600|125||
-January 2025|Polinio|Berto||Imelda|RRIM 600|100||
-January 2025|Donaire|Dodong||Imelda|RRIM 600|250||
-January 2025|Alejo|Romulo|H|Imelda|RRIM 600|250||
-January 2025|Josol|Raymond|A|Bun.Brook|RRIM 600|480||
-January 2025|Josol|Geralyn|G|Bun.Brook|RRIM 600|960||150
-January 2025|Josol|Jeffrey|B|Bun.Brook|RRIM 600|480||
-January 2025|Simino|Edmon|A|Bun.Brook|RRIM 600|960||
-January 2025|Buenaflor|Sheryn|A|Bun.Brook|RRIM 600|960||
-January 2025|Buenaflor|Jesusa|S|Bun.Brook|RRIM 600|1440||
-January 2025|Uy|elizabeth|I|Bun.Brook|RRIM 600|480||
-January 2025|Penida|Erlinda|C|Bun.Brook|RRIM 600|3120||350
-January 2025|Penida|Bryan|C|Bun.Brook|RRIM 600|1440||180
-January 2025|Rondan|Roden||Bun.Brook|RRIM 600|960||200
-January 2025|Elorde|Ednard Gil|B|Bun.Brook|RRIM 600|5280||
-January 2025|Rasonabe|Reneboy||San Teodoro|RRIM 600|480||
-January 2025|Baron|Michael||San Teodoro|RRIM 600|528||
-January 2025|Casal|Rosita|C|San Teodoro|RRIM 600|720||
-January 2025|Osico|Lolita||San Teodoro|RRIM 600|1440||300
-January 2025|Ibarra|Roberto|C|San Teodoro|RRIM 600|1200||
-January 2025|Puspos|Solomon||San Teodoro|RRIM 600|500||200
-January 2025|Diacoma|||San Teodoro|RRIM 600|1500||500"""
-
-def parse_example():
-    df = pd.read_csv(io.StringIO(EXAMPLE_DATA), sep="|", header=None, dtype=str, keep_default_na=False,
-                     names=["period", "last", "first", "middle", "farm_barangay", "variety", "no_of_trees", "cropping_density", "market_volume"])
-    for col in ["no_of_trees", "cropping_density", "market_volume"]:
-        df[col] = df[col].apply(_clean_number)
-    df["annual_volume"] = np.nan
-    df["intercrop"] = None
-    df["monocrop"] = "yes"
-    return df
-
 def parse_excel(upload):
     xls = pd.ExcelFile(upload)
     skip_terms = ["Province", "Municipality", "Commodity", "No.", "Prepared", "Noted", "MELYDEN", "ENDRENIE", "ENGR", "Last Name", "Sexual", "Asexual", "Intercrop", "Monocrop", "Complete Name"]
     rows = []
+    
     for sheet in xls.sheet_names:
         raw = pd.read_excel(upload, sheet_name=sheet, header=None)
         period = None
+        
         for _, row in raw.iterrows():
             if len(row) < 24: continue
             first = row.iloc[0]
             if pd.isna(first): continue
+            
             fs = str(first).strip()
-            if fs.startswith("Period"):
-                period = " ".join(fs.split(":")[-1].strip().split())
-                continue
+            
+            # Detect the period string (e.g., "Period Covered: July 2024", or just "January 2021")
+            if "period" in fs.lower() or any(m in fs.title() for m in ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]):
+                found_period = fs.split(":")[-1].strip()
+                # Basic sanity check to ensure it looks like a month/year combo
+                if any(m in found_period.title() for m in ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]):
+                    period = " ".join(found_period.split())
+                    continue
+                    
             if any(k.lower() in fs.lower() for k in skip_terms): continue
             if fs.startswith("="): continue
+            
             try: int(float(fs))
             except ValueError: continue
+            
             if not period: continue
+            
             rows.append({
-                "period": period, "last": _clean_text(row.iloc[2]), "first": _clean_text(row.iloc[3]),
-                "middle": _clean_text(row.iloc[4]), "farm_barangay": _clean_text(row.iloc[7]),
-                "variety": _clean_text(row.iloc[10]), "no_of_trees": _clean_number(row.iloc[13]),
-                "annual_volume": _clean_number(row.iloc[15]), "intercrop": _clean_tick(row.iloc[17]),
-                "monocrop": _clean_tick(row.iloc[18]), "cropping_density": _clean_number(row.iloc[20]),
+                "period": period, 
+                "last": _clean_text(row.iloc[2]), 
+                "first": _clean_text(row.iloc[3]),
+                "middle": _clean_text(row.iloc[4]), 
+                "farm_barangay": _clean_text(row.iloc[7]),
+                "variety": _clean_text(row.iloc[10]), 
+                "no_of_trees": _clean_number(row.iloc[13]),
+                "annual_volume": _clean_number(row.iloc[15]), 
+                "intercrop": _clean_tick(row.iloc[17]),
+                "monocrop": _clean_tick(row.iloc[18]), 
+                "cropping_density": _clean_number(row.iloc[20]),
                 "market_volume": _clean_number(row.iloc[23]),
             })
+            
     return pd.DataFrame(rows)
 
 def parse_csv(upload):
@@ -411,7 +170,6 @@ def clean_data(df):
     df["cropping_system"] = np.where(df["monocrop"].notna(), "Monocrop", np.where(df["intercrop"].notna(), "Intercrop", "Unknown"))
     df["production_kg"] = df["market_volume"].fillna(df["annual_volume"])
     
-    # THE FIX: Add a datetime column to force correct chronological sorting
     df["period_date"] = pd.to_datetime(df["period"], format="%B %Y", errors="coerce")
     
     return df, {"dropped_barangay": n_dropped_brgy, "dropped_trees": n_dropped_trees, "kept": len(df)}
@@ -466,20 +224,24 @@ C_PRIMARY, C_ACCENT, C_TERTIARY = "#1e3a8a", "#d97706", "#0ea5e9"
 
 st.sidebar.markdown("""<div style="padding: 4px 0 18px 0;"><p class="sidebar-title">Rubber Production</p><p class="sidebar-sub">Bunawan, Agusan del Sur</p></div>""", unsafe_allow_html=True)
 uploaded = st.sidebar.file_uploader("Upload dataset (CSV or Excel)", type=["csv", "xlsx", "xls"])
-use_example = st.sidebar.checkbox("Use example dataset (if no upload)", value=True)
 
 if uploaded is not None:
-    try: raw = parse_csv(uploaded) if uploaded.name.lower().endswith(".csv") else parse_excel(uploaded)
-    except Exception as exc: st.error(f"Could not read the uploaded file: {exc}"); st.stop()
-elif use_example: raw = parse_example()
-else: st.info("Upload a dataset in the sidebar, or enable the example dataset to view the analysis."); st.stop()
+    try: 
+        raw = parse_csv(uploaded) if uploaded.name.lower().endswith(".csv") else parse_excel(uploaded)
+    except Exception as exc: 
+        st.error(f"Could not read the uploaded file: {exc}")
+        st.stop()
+else:
+    st.info("Please upload a dataset in the sidebar to view the analysis.")
+    st.stop()
 
 df, quality = clean_data(raw)
-if len(df) == 0: st.warning("No usable records were found."); st.stop()
+if len(df) == 0: 
+    st.warning("No usable records were found.")
+    st.stop()
 
 st.sidebar.markdown("---")
 
-# FIX: Sort periods chronologically for the sidebar filter
 periods_all = df.dropna(subset=["period_date"]).sort_values("period_date")["period"].unique().tolist()
 barangays_all = sorted(df["farm_barangay"].dropna().unique())
 varieties_all = sorted(df["variety"].dropna().unique())
@@ -489,7 +251,9 @@ sel_barangays = st.sidebar.multiselect("Barangay", barangays_all, default=barang
 sel_varieties = st.sidebar.multiselect("Variety", varieties_all, default=varieties_all)
 
 d = df[df["period"].isin(sel_periods) & df["farm_barangay"].isin(sel_barangays) & df["variety"].isin(sel_varieties)].copy()
-if len(d) == 0: st.warning("No records match the current filters."); st.stop()
+if len(d) == 0: 
+    st.warning("No records match the current filters.")
+    st.stop()
 
 tabs = st.tabs(["Production Profile", "Trends", "Variable Relationships", "Model Accuracy", "Forecast"])
 
@@ -529,7 +293,6 @@ with tabs[0]:
         top = b_agg.iloc[0]; st.markdown(f"<div class='note'>Highest producing barangay is <b>{top['farm_barangay']}</b> with {top['production']:,.0f} kg from {int(top['farmers'])} farmer records.</div>", unsafe_allow_html=True)
 
 with tabs[1]:
-    # FIX: Sort by period_date to fix the backwards line chart
     p_agg = d.groupby("period", as_index=False).agg(production=("production_kg", "sum"), trees=("no_of_trees", "sum"), farmers=("farmer_name", "nunique"), period_date=("period_date", "first")).sort_values("period_date")
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=p_agg["period"], y=p_agg["production"], mode="lines+markers", line=dict(color=C_PRIMARY, width=3), marker=dict(size=12, color=C_ACCENT), fill="tozeroy", fillcolor="rgba(30,58,138,0.10)", name="Production (kg)"))
@@ -540,7 +303,7 @@ with tabs[1]:
         first_v, last_v = p_agg["production"].iloc[0], p_agg["production"].iloc[-1]
         pct = ((last_v - first_v) / first_v * 100) if first_v > 0 else np.nan
         direction = "increase" if pct > 0 else ("decrease" if pct < 0 else "no change")
-        st.markdown(f"<div class='note'>Aggregated production shows a {direction} of {abs(pct):.1f}% between {p_agg['period'].iloc[0]} and {p_agg['period'].iloc[-1]}. With only two observation periods, the seasonal component cannot be estimated.</div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='note'>Aggregated production shows a {direction} of {abs(pct):.1f}% between {p_agg['period'].iloc[0]} and {p_agg['period'].iloc[-1]}. With only {len(p_agg)} observation periods, the seasonal component cannot be fully estimated.</div>", unsafe_allow_html=True)
 
     col1, col2 = st.columns(2)
     with col1:
@@ -551,7 +314,7 @@ with tabs[1]:
     with col2:
         sc = d.dropna(subset=["no_of_trees", "production_kg"])
         if len(sc) > 0:
-            fig = px.scatter(sc, x="no_of_trees", y="production_kg", color="period", color_discrete_sequence=[C_PRIMARY, C_ACCENT], opacity=0.7)
+            fig = px.scatter(sc, x="no_of_trees", y="production_kg", color="period", color_discrete_sequence=px.colors.qualitative.Prism, opacity=0.7)
             fig.update_layout(title="Trees vs production", xaxis_title="Number of trees", yaxis_title="Production (kg)")
             st.plotly_chart(style_plot(fig, height=340), use_container_width=True)
 
@@ -632,7 +395,6 @@ with tabs[3]:
     st.markdown(f"<div class='caveat'><b>Modeling caveat:</b> Random Forest and Linear Regression solve a <i>cross-sectional</i> prediction problem. ARIMA solves a <i>temporal</i> forecasting problem. Comparing their metrics directly is only partially meaningful. The Random Forest metrics are the trustworthy ones.</div>", unsafe_allow_html=True)
 
 with tabs[4]:
-    # FIX: Sort the series correctly
     period_series = d.groupby("period", as_index=False).agg(production_kg=("production_kg", "sum"), period_date=("period_date", "first")).sort_values("period_date").reset_index(drop=True)
     if len(period_series) < 2: st.warning("At least two periods are required to produce a forecast."); st.stop()
 
