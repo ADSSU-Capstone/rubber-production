@@ -91,48 +91,76 @@ def _normalize_variety(name):
 
 def parse_excel(upload):
     xls = pd.ExcelFile(upload)
-    skip_terms = ["Province", "Municipality", "Commodity", "No.", "Prepared", "Noted", "MELYDEN", "ENDRENIE", "ENGR", "Last Name", "Sexual", "Asexual", "Intercrop", "Monocrop", "Complete Name"]
     rows = []
     
     for sheet in xls.sheet_names:
         raw = pd.read_excel(upload, sheet_name=sheet, header=None)
         period = None
         
-        for _, row in raw.iterrows():
-            if len(row) < 24: continue
-            first = row.iloc[0]
-            if pd.isna(first): continue
+        for idx, row in raw.iterrows():
+            # Look for Period anywhere in the first 3 columns of the row
+            period_found = False
+            for col_idx in range(min(4, len(row))):
+                val = row.iloc[col_idx]
+                if pd.isna(val): continue
+                fs = str(val).strip()
+                
+                if "period" in fs.lower() or any(m in fs.title() for m in ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]):
+                    found_period = fs.split(":")[-1].strip()
+                    if any(m in found_period.title() for m in ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]):
+                        period = " ".join(found_period.split())
+                        period_found = True
+                        break
             
-            fs = str(first).strip()
-            
-            # Detect the period string (e.g., "Period Covered: July 2024", or just "January 2021")
-            if "period" in fs.lower() or any(m in fs.title() for m in ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]):
-                found_period = fs.split(":")[-1].strip()
-                if any(m in found_period.title() for m in ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]):
-                    period = " ".join(found_period.split())
-                    continue
-                    
-            if any(k.lower() in fs.lower() for k in skip_terms): continue
-            if fs.startswith("="): continue
-            
-            try: int(float(fs))
-            except ValueError: continue
-            
+            if period_found: continue
             if not period: continue
             
+            # Find the row with the actual data (it usually starts with a number)
+            first_val = row.iloc[0]
+            if pd.isna(first_val): continue
+            fs = str(first_val).strip()
+            
+            # Skip standard headers
+            if any(k in fs.lower() for k in ["province", "municipality", "commodity", "no.", "prepared", "noted", "last name", "intercrop", "monocrop", "complete name"]): continue
+            
+            # Check if it's a numeric ID or index
+            try: 
+                int(float(fs))
+            except ValueError: 
+                continue
+                
+            # Dynamically search for the Barangay name in the row
+            brgy = None
+            for col_idx in range(5, min(12, len(row))):
+                val = row.iloc[col_idx]
+                if pd.isna(val): continue
+                norm_b = _normalize_barangay(str(val))
+                if norm_b and norm_b in VALID_BARANGAYS:
+                    brgy = norm_b
+                    break
+            
+            # If no recognized barangay is found, skip this row
+            if not brgy: continue
+            
+            # Extract other data with fallback column indices
+            def get_val(c_idx, fallback=None):
+                if c_idx < len(row) and not pd.isna(row.iloc[c_idx]):
+                    return row.iloc[c_idx]
+                return fallback
+
             rows.append({
                 "period": period, 
-                "last": _clean_text(row.iloc[2]), 
-                "first": _clean_text(row.iloc[3]),
-                "middle": _clean_text(row.iloc[4]), 
-                "farm_barangay": _clean_text(row.iloc[7]),
-                "variety": _clean_text(row.iloc[10]), 
-                "no_of_trees": _clean_number(row.iloc[13]),
-                "annual_volume": _clean_number(row.iloc[15]), 
-                "intercrop": _clean_tick(row.iloc[17]),
-                "monocrop": _clean_tick(row.iloc[18]), 
-                "cropping_density": _clean_number(row.iloc[20]),
-                "market_volume": _clean_number(row.iloc[23]),
+                "last": _clean_text(get_val(2)), 
+                "first": _clean_text(get_val(3)),
+                "middle": _clean_text(get_val(4)), 
+                "farm_barangay": brgy,
+                "variety": _clean_text(get_val(10)), 
+                "no_of_trees": _clean_number(get_val(13)),
+                "annual_volume": _clean_number(get_val(15)), 
+                "intercrop": _clean_tick(get_val(17)),
+                "monocrop": _clean_tick(get_val(18)), 
+                "cropping_density": _clean_number(get_val(20)),
+                "market_volume": _clean_number(get_val(23)),
             })
             
     return pd.DataFrame(rows) if rows else pd.DataFrame(columns=["period", "last", "first", "middle", "farm_barangay", "variety", "no_of_trees", "annual_volume", "intercrop", "monocrop", "cropping_density", "market_volume"])
@@ -153,7 +181,6 @@ def parse_csv(upload):
     return df
 
 def clean_data(df):
-    # Safely ensure all required columns exist to prevent KeyErrors
     required_cols = ["period", "last", "first", "middle", "farm_barangay", "variety", "no_of_trees", "annual_volume", "intercrop", "monocrop", "cropping_density", "market_volume"]
     for col in required_cols:
         if col not in df.columns:
@@ -177,7 +204,6 @@ def clean_data(df):
     df["cropping_system"] = np.where(df["monocrop"].notna(), "Monocrop", np.where(df["intercrop"].notna(), "Intercrop", "Unknown"))
     df["production_kg"] = df["market_volume"].fillna(df["annual_volume"])
     
-    # Fix period_date with mixed dates gracefully
     df["period_date"] = pd.to_datetime(df["period"], format="%B %Y", errors="coerce")
     
     return df, {"dropped_barangay": n_dropped_brgy, "dropped_trees": n_dropped_trees, "kept": len(df)}
