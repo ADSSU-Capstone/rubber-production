@@ -108,7 +108,6 @@ def parse_excel(upload):
             # Detect the period string (e.g., "Period Covered: July 2024", or just "January 2021")
             if "period" in fs.lower() or any(m in fs.title() for m in ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]):
                 found_period = fs.split(":")[-1].strip()
-                # Basic sanity check to ensure it looks like a month/year combo
                 if any(m in found_period.title() for m in ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]):
                     period = " ".join(found_period.split())
                     continue
@@ -136,7 +135,7 @@ def parse_excel(upload):
                 "market_volume": _clean_number(row.iloc[23]),
             })
             
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows) if rows else pd.DataFrame(columns=["period", "last", "first", "middle", "farm_barangay", "variety", "no_of_trees", "annual_volume", "intercrop", "monocrop", "cropping_density", "market_volume"])
 
 def parse_csv(upload):
     df = pd.read_csv(upload, dtype=str, keep_default_na=False)
@@ -154,14 +153,22 @@ def parse_csv(upload):
     return df
 
 def clean_data(df):
+    # Safely ensure all required columns exist to prevent KeyErrors
+    required_cols = ["period", "last", "first", "middle", "farm_barangay", "variety", "no_of_trees", "annual_volume", "intercrop", "monocrop", "cropping_density", "market_volume"]
+    for col in required_cols:
+        if col not in df.columns:
+            df[col] = None
+
     for col in ["last", "first", "middle", "farm_barangay", "variety"]:
-        if col in df.columns: df[col] = df[col].apply(_clean_text)
+        df[col] = df[col].apply(_clean_text)
+    
     df["farm_barangay"] = df["farm_barangay"].apply(_normalize_barangay)
     df["variety"] = df["variety"].apply(_normalize_variety)
     
     n_before_brgy = len(df)
     df = df[df["farm_barangay"].isin(VALID_BARANGAYS)].copy()
     n_dropped_brgy = n_before_brgy - len(df)
+    
     n_before_trees = len(df)
     df = df.dropna(subset=["no_of_trees"]).reset_index(drop=True)
     n_dropped_trees = n_before_trees - len(df)
@@ -170,6 +177,7 @@ def clean_data(df):
     df["cropping_system"] = np.where(df["monocrop"].notna(), "Monocrop", np.where(df["intercrop"].notna(), "Intercrop", "Unknown"))
     df["production_kg"] = df["market_volume"].fillna(df["annual_volume"])
     
+    # Fix period_date with mixed dates gracefully
     df["period_date"] = pd.to_datetime(df["period"], format="%B %Y", errors="coerce")
     
     return df, {"dropped_barangay": n_dropped_brgy, "dropped_trees": n_dropped_trees, "kept": len(df)}
@@ -237,7 +245,7 @@ else:
 
 df, quality = clean_data(raw)
 if len(df) == 0: 
-    st.warning("No usable records were found.")
+    st.warning("No usable records were found. Please check your file's structure.")
     st.stop()
 
 st.sidebar.markdown("---")
