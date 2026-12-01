@@ -16,7 +16,7 @@ import warnings
 warnings.filterwarnings("ignore")
 import io
 import re
-import datetime  # Added this line
+import datetime
 
 st.set_page_config(page_title="Rubber Production Dashboard", layout="wide", initial_sidebar_state="expanded")
 
@@ -50,7 +50,7 @@ h1, h2, h3, h4 { color: #1e3a8a; font-weight: 700; }
 VALID_BARANGAYS = {"San Andres", "Consuelo", "Imelda", "Bun.Brook", "San Teodoro"}
 VALID_VARIETIES = {"RRIM 600", "PB 280"}
 BARANGAY_ALIASES = {
-    "bun.brrook": "Bun.Brook", "bunbrook": "Bun.Brook", "bun.brook": "Bun.Brook", "bunawan brook": "Bun.Brook",
+    "bun.brrook": "Bun.Brook", "bunbrook": "Bun.Brook", "bun.brook": "Bun.Brook", "bunawan brook": "Bun.Brook", "bun brook": "Bun.Brook",
     "santeodoro": "San Teodoro", "san teodoro": "San Teodoro",
     "sanandres": "San Andres", "san andres": "San Andres",
     "consuelo": "Consuelo", "imelda": "Imelda",
@@ -82,7 +82,7 @@ def _normalize_barangay(name):
     if name is None: return None
     key = name.strip().lower().replace("  ", " ")
     if key in BARANGAY_ALIASES: return BARANGAY_ALIASES[key]
-    return BARANGAY_ALIASES.get(key.replace(" ", ""), name.strip())
+    return BARANGAY_ALIASES.get(key.replace(" ", "").replace(".", ""), name.strip())
 
 def _normalize_variety(name):
     if name is None: return "Unknown"
@@ -92,26 +92,15 @@ def _normalize_variety(name):
     return "Unknown"
 
 def extract_period_from_row(row):
-    """Scans a row to find a date string or Excel datetime."""
     for col in row:
         if pd.isna(col): continue
-        
-        # Handle actual datetime objects
         if isinstance(col, (pd.Timestamp, datetime.datetime)):
             return col.strftime("%B %Y")
-            
         s = str(col).strip()
-        
-        # Check for standard month names followed by year (e.g. "January 2021")
         match = re.search(r'(January|February|March|April|May|June|July|August|September|October|November|December)\s*\d{4}', s, re.IGNORECASE)
-        if match:
-            return match.group(0).title()
-            
-        # Check for abbreviations (e.g. "Jan 2021" or "Jan-2021")
+        if match: return match.group(0).title()
         match_abbr = re.search(r'(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s-]*\d{4}', s, re.IGNORECASE)
-        if match_abbr:
-            return match_abbr.group(0).title()
-            
+        if match_abbr: return match_abbr.group(0).title()
     return None
 
 def parse_excel(upload):
@@ -120,37 +109,58 @@ def parse_excel(upload):
     
     for sheet in xls.sheet_names:
         raw = pd.read_excel(upload, sheet_name=sheet, header=None)
-        period = None
         
-        for idx, row in raw.iterrows():
-            # 1. Try to extract the period from the first 10 rows
-            found_period = extract_period_from_row(row)
-            if found_period:
-                period = found_period
+        # Dynamically find column indices by scanning the first 20 rows for headers
+        col_map = {}
+        for i in range(min(20, len(raw))):
+            for col_idx, val in enumerate(raw.iloc[i]):
+                if pd.isna(val): continue
+                vs = str(val).strip().lower()
+                if "last name" in vs: col_map.setdefault("last", col_idx)
+                elif "first name" in vs or "given name" in vs: col_map.setdefault("first", col_idx)
+                elif "middle" in vs: col_map.setdefault("middle", col_idx)
+                elif "barangay" in vs: col_map.setdefault("farm_barangay", col_idx)
+                elif "variety" in vs or "clone" in vs: col_map.setdefault("variety", col_idx)
+                elif "no. of trees" in vs or "trees" in vs or "tree count" in vs: col_map.setdefault("no_of_trees", col_idx)
+                elif "annual volume" in vs or "volume" in vs: col_map.setdefault("annual_volume", col_idx)
+                elif "intercrop" in vs: col_map.setdefault("intercrop", col_idx)
+                elif "monocrop" in vs: col_map.setdefault("monocrop", col_idx)
+                elif "density" in vs: col_map.setdefault("cropping_density", col_idx)
+                elif "market volume" in vs: col_map.setdefault("market_volume", col_idx)
+        
+        # If critical columns are missing, fallback to default indices for this specific format
+        default_cols = {"last": 2, "first": 3, "middle": 4, "farm_barangay": 7, "variety": 10, "no_of_trees": 13, "annual_volume": 15, "intercrop": 17, "monocrop": 18, "cropping_density": 20, "market_volume": 23}
+        for k, v in default_cols.items():
+            if k not in col_map: col_map[k] = v
             
-            # 2. Check if this row is actual data (starts with a number)
+        period = None
+        for idx, row in raw.iterrows():
+            found_period = extract_period_from_row(row)
+            if found_period: period = found_period
+            
             first_val = row.iloc[0]
             if pd.isna(first_val): continue
             fs = str(first_val).strip()
             
             if any(k in fs.lower() for k in ["province", "municipality", "commodity", "no.", "prepared", "noted", "last name", "intercrop", "monocrop", "complete name"]): continue
             
-            try: 
-                int(float(fs))
-            except ValueError: 
-                continue
+            try: int(float(fs))
+            except ValueError: continue
                 
             if not period: continue
             
-            # 3. Find the Barangay anywhere in columns 5 to 12
+            # Try dynamic column, then fallback to searching every column for a barangay match
             brgy = None
-            for col_idx in range(5, min(12, len(row))):
-                val = row.iloc[col_idx]
-                if pd.isna(val): continue
-                norm_b = _normalize_barangay(str(val))
-                if norm_b and norm_b in VALID_BARANGAYS:
-                    brgy = norm_b
-                    break
+            if col_map["farm_barangay"] < len(row):
+                brgy = _normalize_barangay(str(row.iloc[col_map["farm_barangay"]]))
+                
+            if not brgy or brgy not in VALID_BARANGAYS:
+                for c in row:
+                    if pd.isna(c): continue
+                    norm_b = _normalize_barangay(str(c))
+                    if norm_b in VALID_BARANGAYS:
+                        brgy = norm_b
+                        break
             
             if not brgy: continue
             
@@ -159,17 +169,17 @@ def parse_excel(upload):
 
             rows.append({
                 "period": period, 
-                "last": _clean_text(get_val(2)), 
-                "first": _clean_text(get_val(3)),
-                "middle": _clean_text(get_val(4)), 
+                "last": _clean_text(get_val(col_map["last"])), 
+                "first": _clean_text(get_val(col_map["first"])),
+                "middle": _clean_text(get_val(col_map["middle"])), 
                 "farm_barangay": brgy,
-                "variety": _clean_text(get_val(10)), 
-                "no_of_trees": _clean_number(get_val(13)),
-                "annual_volume": _clean_number(get_val(15)), 
-                "intercrop": _clean_tick(get_val(17)),
-                "monocrop": _clean_tick(get_val(18)), 
-                "cropping_density": _clean_number(get_val(20)),
-                "market_volume": _clean_number(get_val(23)),
+                "variety": _clean_text(get_val(col_map["variety"])), 
+                "no_of_trees": _clean_number(get_val(col_map["no_of_trees"])),
+                "annual_volume": _clean_number(get_val(col_map["annual_volume"])), 
+                "intercrop": _clean_tick(get_val(col_map["intercrop"])),
+                "monocrop": _clean_tick(get_val(col_map["monocrop"])), 
+                "cropping_density": _clean_number(get_val(col_map["cropping_density"])),
+                "market_volume": _clean_number(get_val(col_map["market_volume"])),
             })
             
     return pd.DataFrame(rows) if rows else pd.DataFrame(columns=["period", "last", "first", "middle", "farm_barangay", "variety", "no_of_trees", "annual_volume", "intercrop", "monocrop", "cropping_density", "market_volume"])
@@ -213,7 +223,6 @@ def clean_data(df):
     df["cropping_system"] = np.where(df["monocrop"].notna(), "Monocrop", np.where(df["intercrop"].notna(), "Intercrop", "Unknown"))
     df["production_kg"] = df["market_volume"].fillna(df["annual_volume"])
     
-    # Fallback for period_date in case it's a weird format
     df["period_date"] = pd.to_datetime(df["period"], format="%B %Y", errors="coerce")
     if df["period_date"].isna().all():
         df["period_date"] = pd.to_datetime(df["period"], errors="coerce")
