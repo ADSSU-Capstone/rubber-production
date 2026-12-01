@@ -15,6 +15,7 @@ from statsmodels.tsa.arima.model import ARIMA
 import warnings
 warnings.filterwarnings("ignore")
 import io
+import re
 
 st.set_page_config(page_title="Rubber Production Dashboard", layout="wide", initial_sidebar_state="expanded")
 
@@ -89,6 +90,29 @@ def _normalize_variety(name):
         if s.upper().replace(" ", "") == v.upper().replace(" ", ""): return v
     return "Unknown"
 
+def extract_period_from_row(row):
+    """Scans a row to find a date string or Excel datetime."""
+    for col in row:
+        if pd.isna(col): continue
+        
+        # Handle actual datetime objects
+        if isinstance(col, (pd.Timestamp, datetime.datetime)):
+            return col.strftime("%B %Y")
+            
+        s = str(col).strip()
+        
+        # Check for standard month names followed by year (e.g. "January 2021")
+        match = re.search(r'(January|February|March|April|May|June|July|August|September|October|November|December)\s*\d{4}', s, re.IGNORECASE)
+        if match:
+            return match.group(0).title()
+            
+        # Check for abbreviations (e.g. "Jan 2021" or "Jan-2021")
+        match_abbr = re.search(r'(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*[\s-]*\d{4}', s, re.IGNORECASE)
+        if match_abbr:
+            return match_abbr.group(0).title()
+            
+    return None
+
 def parse_excel(upload):
     xls = pd.ExcelFile(upload)
     rows = []
@@ -98,38 +122,26 @@ def parse_excel(upload):
         period = None
         
         for idx, row in raw.iterrows():
-            # Look for Period anywhere in the first 3 columns of the row
-            period_found = False
-            for col_idx in range(min(4, len(row))):
-                val = row.iloc[col_idx]
-                if pd.isna(val): continue
-                fs = str(val).strip()
-                
-                if "period" in fs.lower() or any(m in fs.title() for m in ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]):
-                    found_period = fs.split(":")[-1].strip()
-                    if any(m in found_period.title() for m in ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]):
-                        period = " ".join(found_period.split())
-                        period_found = True
-                        break
+            # 1. Try to extract the period from the first 10 rows
+            found_period = extract_period_from_row(row)
+            if found_period:
+                period = found_period
             
-            if period_found: continue
-            if not period: continue
-            
-            # Find the row with the actual data (it usually starts with a number)
+            # 2. Check if this row is actual data (starts with a number)
             first_val = row.iloc[0]
             if pd.isna(first_val): continue
             fs = str(first_val).strip()
             
-            # Skip standard headers
             if any(k in fs.lower() for k in ["province", "municipality", "commodity", "no.", "prepared", "noted", "last name", "intercrop", "monocrop", "complete name"]): continue
             
-            # Check if it's a numeric ID or index
             try: 
                 int(float(fs))
             except ValueError: 
                 continue
                 
-            # Dynamically search for the Barangay name in the row
+            if not period: continue
+            
+            # 3. Find the Barangay anywhere in columns 5 to 12
             brgy = None
             for col_idx in range(5, min(12, len(row))):
                 val = row.iloc[col_idx]
@@ -139,14 +151,10 @@ def parse_excel(upload):
                     brgy = norm_b
                     break
             
-            # If no recognized barangay is found, skip this row
             if not brgy: continue
             
-            # Extract other data with fallback column indices
-            def get_val(c_idx, fallback=None):
-                if c_idx < len(row) and not pd.isna(row.iloc[c_idx]):
-                    return row.iloc[c_idx]
-                return fallback
+            def get_val(c_idx):
+                return row.iloc[c_idx] if c_idx < len(row) else None
 
             rows.append({
                 "period": period, 
@@ -204,7 +212,10 @@ def clean_data(df):
     df["cropping_system"] = np.where(df["monocrop"].notna(), "Monocrop", np.where(df["intercrop"].notna(), "Intercrop", "Unknown"))
     df["production_kg"] = df["market_volume"].fillna(df["annual_volume"])
     
+    # Fallback for period_date in case it's a weird format
     df["period_date"] = pd.to_datetime(df["period"], format="%B %Y", errors="coerce")
+    if df["period_date"].isna().all():
+        df["period_date"] = pd.to_datetime(df["period"], errors="coerce")
     
     return df, {"dropped_barangay": n_dropped_brgy, "dropped_trees": n_dropped_trees, "kept": len(df)}
 
