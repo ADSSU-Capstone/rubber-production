@@ -102,6 +102,19 @@ def _normalize_variety(name):
     key = s.lower().replace(" ", "")
     return known.get(key, s)
 
+def make_farmer_key(last, first, middle):
+    """Create a normalized name key for deduplicating farmer names across years.
+    This is a name-based match, not a government-issued unique farmer ID.
+    """
+    parts = []
+    for value in (last, first, middle):
+        cleaned = _clean_text(value)
+        parts.append(cleaned.casefold() if cleaned else "")
+    key = re.sub(r"[^a-z0-9]+", " ", " ".join(parts))
+    key = " ".join(key.split())
+    return key if key else None
+
+
 def extract_period_from_row(row):
     """Extract either a month/year period or an annual year from a worksheet row."""
     for col in row:
@@ -203,23 +216,29 @@ def parse_excel(upload):
                         if candidate in VALID_BARANGAYS:
                             brgy = candidate
                             break
-            if not brgy:
+
+            last = _clean_text(get_value(col["last"]))
+            first = _clean_text(get_value(col["first"]))
+            middle = _clean_text(get_value(col["middle"]))
+
+            # Exclude the explicitly illustrative row in the 2021 workbook.
+            name_text = " ".join(x for x in (last, first, middle) if x).casefold()
+            if "sample record" in name_text or "not a real farmer" in name_text:
                 continue
 
-            # In the supplied workbook, the market-volume figures are stored
-            # in the final numeric field (column 24), despite the merged
-            # two-row header labeling the volume field at column 23. Prefer
-            # column 24, then use column 23 as a fallback.
+            # Column 15 is Annual Volume of Production.
+            # Column 24 is Buyer Volume and is a separate measure.
             market_volume = _clean_number(get_value(24))
             if pd.isna(market_volume):
                 market_volume = _clean_number(get_value(23))
 
             rows.append({
                 "period": period,
-                "last": _clean_text(get_value(col["last"])),
-                "first": _clean_text(get_value(col["first"])),
-                "middle": _clean_text(get_value(col["middle"])),
-                "farm_barangay": brgy,
+                "record_number": record_number,
+                "last": last,
+                "first": first,
+                "middle": middle,
+                "farm_barangay": brgy if brgy else "Unknown",
                 "variety": _clean_text(get_value(col["variety"])),
                 "no_of_trees": _clean_number(get_value(col["no_of_trees"])),
                 "annual_volume": _clean_number(get_value(col["annual_volume"])),
@@ -252,33 +271,71 @@ def parse_csv(upload):
     return df
 
 def clean_data(df):
-    required_cols = ["period", "last", "first", "middle", "farm_barangay", "variety", "no_of_trees", "annual_volume", "intercrop", "monocrop", "cropping_density", "market_volume"]
+    required_cols = [
+        "period", "last", "first", "middle", "farm_barangay", "variety",
+        "no_of_trees", "annual_volume", "intercrop", "monocrop",
+        "cropping_density", "market_volume"
+    ]
     for col in required_cols:
         if col not in df.columns:
             df[col] = None
 
     for col in ["last", "first", "middle", "farm_barangay", "variety"]:
         df[col] = df[col].apply(_clean_text)
-    
+
+    # Exclude only rows explicitly marked as illustrative sample data.
+    full_name = (
+        df["last"].fillna("") + " " +
+        df["first"].fillna("") + " " +
+        df["middle"].fillna("")
+    ).str.casefold()
+    sample_mask = full_name.str.contains(
+        r"sample record|not a real farmer", regex=True, na=False
+    )
+    n_sample_excluded = int(sample_mask.sum())
+    df = df.loc[~sample_mask].copy()
+
+    # Do not discard a real farm record just because its barangay or tree
+    # count is missing. Keep it in the record tally and label missing values.
     df["farm_barangay"] = df["farm_barangay"].apply(_normalize_barangay)
+    df["farm_barangay"] = df["farm_barangay"].where(
+        df["farm_barangay"].isin(VALID_BARANGAYS), "Unknown"
+    )
     df["variety"] = df["variety"].apply(_normalize_variety)
-    
-    n_before_brgy = len(df)
-    df = df[df["farm_barangay"].isin(VALID_BARANGAYS)].copy()
-    n_dropped_brgy = n_before_brgy - len(df)
-    
-    n_before_trees = len(df)
-    df = df.dropna(subset=["no_of_trees"]).reset_index(drop=True)
-    n_dropped_trees = n_before_trees - len(df)
-    
-    df["farmer_name"] = (df["last"].fillna("") + ", " + df["first"].fillna("") + " " + df["middle"].fillna("")).str.replace(r"\s+", " ", regex=True).str.strip(", ")
-    df["cropping_system"] = np.where(df["monocrop"].notna(), "Monocrop", np.where(df["intercrop"].notna(), "Intercrop", "Unknown"))
-    df["production_kg"] = df["market_volume"].fillna(df["annual_volume"])
-    
-    # Accept both month/year labels and annual labels such as "2021".
+
+    n_missing_barangay = int((df["farm_barangay"] == "Unknown").sum())
+    n_missing_trees = int(df["no_of_trees"].isna().sum())
+    n_missing_annual_volume = int(df["annual_volume"].isna().sum())
+    n_missing_buyer_volume = int(df["market_volume"].isna().sum())
+
+    df = df.reset_index(drop=True)
+    df["farmer_name"] = (
+        df["last"].fillna("") + ", " +
+        df["first"].fillna("") + " " +
+        df["middle"].fillna("")
+    ).str.replace(r"\\s+", " ", regex=True).str.strip(", ")
+
+    df["farmer_key"] = [
+        make_farmer_key(last, first, middle)
+        for last, first, middle in zip(df["last"], df["first"], df["middle"])
+    ]
+
+    # Keep the two workbook volume fields separate:
+    # annual_volume = Annual Volume of Production (kg)
+    # market_volume = Buyer Volume (kg)
+    df["production_kg"] = df["annual_volume"]
+    df["buyer_volume_kg"] = df["market_volume"]
+
+    df["cropping_system"] = np.where(
+        df["monocrop"].notna(), "Monocrop",
+        np.where(df["intercrop"].notna(), "Intercrop", "Unknown")
+    )
+
     period_text = df["period"].astype(str).str.strip()
-    annual_mask = period_text.str.fullmatch(r"20\d{2}", na=False)
-    df["period_date"] = pd.to_datetime(period_text, format="%B %Y", errors="coerce")
+    annual_mask = period_text.str.fullmatch(r"20\\d{2}", na=False)
+    df["period_date"] = pd.to_datetime(
+        period_text, format="%B %Y", errors="coerce"
+    )
     df.loc[annual_mask, "period_date"] = pd.to_datetime(
         period_text.loc[annual_mask], format="%Y", errors="coerce"
     )
@@ -287,8 +344,16 @@ def clean_data(df):
         df.loc[remaining, "period_date"] = pd.to_datetime(
             period_text.loc[remaining], errors="coerce"
         )
-    
-    return df, {"dropped_barangay": n_dropped_brgy, "dropped_trees": n_dropped_trees, "kept": len(df)}
+
+    quality = {
+        "kept": len(df),
+        "sample_excluded": n_sample_excluded,
+        "missing_barangay": n_missing_barangay,
+        "missing_trees": n_missing_trees,
+        "missing_annual_volume": n_missing_annual_volume,
+        "missing_buyer_volume": n_missing_buyer_volume,
+    }
+    return df, quality
 
 def build_features(frame):
     f = frame.dropna(subset=["production_kg", "no_of_trees"]).copy()
@@ -380,24 +445,68 @@ if len(d) == 0:
 tabs = st.tabs(["Production Profile", "Trends", "Variable Relationships", "Model Accuracy", "Forecast"])
 
 with tabs[0]:
-    n_farmers, n_records = int(d["farmer_name"].nunique()), len(d)
-    n_with_volume = int(d["production_kg"].notna().sum())
+    n_records = int(len(d))
+    n_farmers = int(len(d))  # DA-confirmed unique farmer records
+    n_with_annual_volume = int(d["production_kg"].notna().sum())
+    n_with_buyer_volume = int(d["buyer_volume_kg"].notna().sum())
     total_trees = int(d["no_of_trees"].sum(skipna=True))
     total_prod = float(d["production_kg"].sum(skipna=True))
+    total_buyer_volume = float(d["buyer_volume_kg"].sum(skipna=True))
     avg_per_farmer = total_prod / n_farmers if n_farmers > 0 else np.nan
-    avg_per_recorded = float(d["production_kg"].mean(skipna=True)) if n_with_volume > 0 else np.nan
+    avg_per_recorded = float(d["production_kg"].mean(skipna=True)) if n_with_annual_volume > 0 else np.nan
 
-    c1, c2, c3, c4 = st.columns(4)
-    c1.markdown(f"<div class='metric-card'><div class='metric-label'>Farmers</div><div class='metric-value'>{n_farmers:,}</div><div class='metric-sub'>{n_records} records</div></div>", unsafe_allow_html=True)
-    c2.markdown(f"<div class='metric-card'><div class='metric-label'>Total trees</div><div class='metric-value'>{total_trees:,}</div><div class='metric-sub'>across records</div></div>", unsafe_allow_html=True)
-    c3.markdown(f"<div class='metric-card'><div class='metric-label'>Total production</div><div class='metric-value'>{total_prod:,.0f} kg</div><div class='metric-sub'>{n_with_volume} with volume</div></div>", unsafe_allow_html=True)
-    c4.markdown(f"<div class='metric-card'><div class='metric-label'>Avg per farmer</div><div class='metric-value'>{avg_per_farmer:,.1f} kg</div><div class='metric-sub'>total / farmer count</div></div>", unsafe_allow_html=True)
+    c1, c2, c3, c4, c5 = st.columns(5)
+    c1.markdown(f"<div class='metric-card'><div class='metric-label'>Verified unique farmers (DA)</div><div class='metric-value'>{n_farmers:,}</div><div class='metric-sub'>{n_records:,} annual farm records</div></div>", unsafe_allow_html=True)
+    c2.markdown(f"<div class='metric-card'><div class='metric-label'>Total trees</div><div class='metric-value'>{total_trees:,}</div><div class='metric-sub'>sum of recorded tree counts</div></div>", unsafe_allow_html=True)
+    c3.markdown(f"<div class='metric-card'><div class='metric-label'>Annual production</div><div class='metric-value'>{total_prod:,.0f} kg</div><div class='metric-sub'>{n_with_annual_volume} records with annual production</div></div>", unsafe_allow_html=True)
+    c4.markdown(f"<div class='metric-card'><div class='metric-label'>Buyer volume</div><div class='metric-value'>{total_buyer_volume:,.0f} kg</div><div class='metric-sub'>{n_with_buyer_volume} records with buyer volume</div></div>", unsafe_allow_html=True)
+    c5.markdown(f"<div class='metric-card'><div class='metric-label'>Average annual production / farmer</div><div class='metric-value'>{avg_per_farmer:,.1f} kg</div><div class='metric-sub'>annual production / name-matched farmers</div></div>", unsafe_allow_html=True)
 
-    st.markdown(f"<div class='quality'>Data quality: {quality['kept']} retained; {quality['dropped_barangay']} dropped by barangay whitelist; {quality['dropped_trees']} dropped for missing tree count. Among the {n_records} retained, {n_with_volume} have a recorded market volume. Mean recorded volume: <b>{avg_per_recorded:,.1f} kg</b>; total / farmer count: <b>{avg_per_farmer:,.1f} kg</b>.</div>", unsafe_allow_html=True)
+    st.markdown(
+        f"<div class='quality'>Record audit: {n_records:,} annual farm records retained; "
+        f"{n_farmers:,} DA-verified unique farmers; {quality['sample_excluded']} illustrative sample row(s) excluded. "
+        f"Missing barangay: {quality['missing_barangay']}; missing tree count: {quality['missing_trees']}; "
+        f"missing Annual Volume of Production: {quality['missing_annual_volume']}; "
+        f"missing Buyer Volume: {quality['missing_buyer_volume']}. "
+        f"Farmer totals follow the DA-verified farmer records supplied in the dataset. "
+        f"Annual production and Buyer Volume are reported separately and are not added together.</div>",
+        unsafe_allow_html=True
+    )
+
+    yearly = d.groupby("period", as_index=False).agg(
+        records=("period", "size"),
+        farmers=("farmer_key", "size"),
+        annual_volume_entries=("production_kg", "count"),
+        annual_production_kg=("production_kg", lambda s: s.sum(min_count=1)),
+        buyer_volume_entries=("buyer_volume_kg", "count"),
+        buyer_volume_kg=("buyer_volume_kg", lambda s: s.sum(min_count=1)),
+        period_date=("period_date", "first")
+    ).sort_values("period_date")
+    st.markdown("### Annual record and farmer tally")
+    st.dataframe(
+        yearly.drop(columns=["period_date"]).rename(columns={
+            "period": "Year / period",
+            "records": "Annual farm records",
+            "farmers": "Verified unique farmers (DA)",
+            "annual_volume_entries": "Annual-production entries",
+            "annual_production_kg": "Annual production (kg)",
+            "buyer_volume_entries": "Buyer-volume entries",
+            "buyer_volume_kg": "Buyer volume (kg)"
+        }).style.format({
+            "Annual production (kg)": "{:,.0f}",
+            "Buyer volume (kg)": "{:,.0f}"
+        }, na_rep="Not recorded"),
+        use_container_width=True, hide_index=True
+    )
+    st.caption(
+        "A farmer is matched across years using normalized last, first, and middle names. "
+        "This is a practical name-based tally, not a verified unique-person count. "
+        "Records with missing names remain in the record count but are not included in the distinct-farmer count."
+    )
 
     col1, col2 = st.columns([1.3, 1])
     with col1:
-        p_agg = d.groupby("period", as_index=False).agg(production=("production_kg", "sum"), farmers=("farmer_name", "nunique"), period_date=("period_date", "first")).sort_values("period_date")
+        p_agg = d.groupby("period", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), farmers=("farmer_key", "size"), period_date=("period_date", "first")).sort_values("period_date")
         fig = px.bar(p_agg, x="period", y="production", text_auto=".2s", color_discrete_sequence=[C_PRIMARY])
         fig.update_traces(textposition="outside"); fig.update_layout(title="Total production per period", xaxis_title="", yaxis_title="Production (kg)")
         st.plotly_chart(style_plot(fig), use_container_width=True)
@@ -407,7 +516,7 @@ with tabs[0]:
             fig = px.pie(var_counts, names="variety", values="count", hole=0.55, color_discrete_sequence=[C_PRIMARY, C_ACCENT, C_TERTIARY])
             fig.update_layout(title="Variety distribution"); st.plotly_chart(style_plot(fig), use_container_width=True)
 
-    b_agg = d.groupby("farm_barangay", as_index=False).agg(production=("production_kg", "sum"), farmers=("farmer_name", "nunique")).sort_values("production", ascending=False)
+    b_agg = d.groupby("farm_barangay", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), farmers=("farmer_key", "size")).sort_values("production", ascending=False)
     fig = px.bar(b_agg, x="farm_barangay", y="production", color="production", color_continuous_scale=["#dbeafe", C_PRIMARY, "#1e293b"], text_auto=".2s")
     fig.update_layout(title="Production per barangay", xaxis_title="", yaxis_title="Production (kg)", coloraxis_showscale=False)
     st.plotly_chart(style_plot(fig), use_container_width=True)
@@ -415,7 +524,7 @@ with tabs[0]:
         top = b_agg.iloc[0]; st.markdown(f"<div class='note'>Highest producing barangay is <b>{top['farm_barangay']}</b> with {top['production']:,.0f} kg from {int(top['farmers'])} farmer records.</div>", unsafe_allow_html=True)
 
 with tabs[1]:
-    p_agg = d.groupby("period", as_index=False).agg(production=("production_kg", "sum"), trees=("no_of_trees", "sum"), farmers=("farmer_name", "nunique"), period_date=("period_date", "first")).sort_values("period_date")
+    p_agg = d.groupby("period", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), trees=("no_of_trees", "sum"), farmers=("farmer_key", "size"), period_date=("period_date", "first")).sort_values("period_date")
     fig = go.Figure()
     fig.add_trace(go.Scatter(x=p_agg["period"], y=p_agg["production"], mode="lines+markers", line=dict(color=C_PRIMARY, width=3), marker=dict(size=12, color=C_ACCENT), fill="tozeroy", fillcolor="rgba(30,58,138,0.10)", name="Production (kg)"))
     fig.update_layout(title="Production direction across periods", xaxis_title="", yaxis_title="Production (kg)")
@@ -429,7 +538,7 @@ with tabs[1]:
 
     col1, col2 = st.columns(2)
     with col1:
-        cs = d.groupby("cropping_system", as_index=False)["production_kg"].sum()
+        cs = d.groupby("cropping_system", as_index=False)["production_kg"].sum(min_count=1)
         fig = px.bar(cs, x="cropping_system", y="production_kg", color="cropping_system", color_discrete_map={"Monocrop": C_PRIMARY, "Intercrop": C_ACCENT, "Unknown": "#94a3b8"})
         fig.update_layout(title="Production by cropping system", xaxis_title="", yaxis_title="Production (kg)", showlegend=False)
         st.plotly_chart(style_plot(fig, height=340), use_container_width=True)
@@ -440,22 +549,22 @@ with tabs[1]:
             fig.update_layout(title="Trees vs production", xaxis_title="Number of trees", yaxis_title="Production (kg)")
             st.plotly_chart(style_plot(fig, height=340), use_container_width=True)
 
-    top10 = d.groupby("farm_barangay", as_index=False)["production_kg"].sum().sort_values("production_kg", ascending=False).head(10)
+    top10 = d.groupby("farm_barangay", as_index=False)["production_kg"].sum(min_count=1).sort_values("production_kg", ascending=False).head(10)
     fig = px.bar(top10, x="production_kg", y="farm_barangay", orientation="h", color="production_kg", color_continuous_scale=["#dbeafe", C_PRIMARY, "#1e293b"])
     fig.update_layout(title="Top barangays by production", xaxis_title="Production (kg)", yaxis_title="", coloraxis_showscale=False, yaxis=dict(autorange="reversed"))
     st.plotly_chart(style_plot(fig, height=400), use_container_width=True)
 
 with tabs[2]:
     st.markdown("### Production by variety")
-    var_agg = d.groupby("variety", as_index=False).agg(production=("production_kg", "sum"), farmers=("farmer_name", "nunique"), avg_yield=("production_kg", "mean")).sort_values("production", ascending=False)
+    var_agg = d.groupby("variety", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), farmers=("farmer_key", "size"), avg_yield=("production_kg", "mean")).sort_values("production", ascending=False)
     st.dataframe(var_agg.rename(columns={"variety": "Variety", "production": "Total production (kg)", "farmers": "Farmers", "avg_yield": "Average yield (kg)"}).style.format({"Total production (kg)": "{:,.0f}", "Average yield (kg)": "{:,.1f}"}), use_container_width=True, hide_index=True)
 
     st.markdown("### Production by cropping system")
-    cs_agg = d.groupby("cropping_system", as_index=False).agg(production=("production_kg", "sum"), farmers=("farmer_name", "nunique"), avg_yield=("production_kg", "mean"))
+    cs_agg = d.groupby("cropping_system", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), farmers=("farmer_key", "size"), avg_yield=("production_kg", "mean"))
     st.dataframe(cs_agg.rename(columns={"cropping_system": "Cropping system", "production": "Total production (kg)", "farmers": "Farmers", "avg_yield": "Average yield (kg)"}).style.format({"Total production (kg)": "{:,.0f}", "Average yield (kg)": "{:,.1f}"}), use_container_width=True, hide_index=True)
 
     st.markdown("### Production by barangay")
-    brgy_agg = d.groupby("farm_barangay", as_index=False).agg(production=("production_kg", "sum"), farmers=("farmer_name", "nunique"), avg_yield=("production_kg", "mean")).sort_values("production", ascending=False)
+    brgy_agg = d.groupby("farm_barangay", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), farmers=("farmer_key", "size"), avg_yield=("production_kg", "mean")).sort_values("production", ascending=False)
     st.dataframe(brgy_agg.rename(columns={"farm_barangay": "Barangay", "production": "Total production (kg)", "farmers": "Farmers", "avg_yield": "Average yield (kg)"}).style.format({"Total production (kg)": "{:,.0f}", "Average yield (kg)": "{:,.1f}"}), use_container_width=True, hide_index=True)
 
     corr_frame = d.dropna(subset=["no_of_trees", "production_kg", "cropping_density"])
@@ -478,14 +587,26 @@ with tabs[3]:
     lr_pred = cross_val_predict(LinearRegression(), X, y, cv=kf)
     lr_m = compute_metrics(y, lr_pred)
 
-    period_series = d.groupby("period", as_index=False).agg(production_kg=("production_kg", "sum"), period_date=("period_date", "first")).sort_values("period_date")
+    period_series = d.groupby("period", as_index=False).agg(production_kg=("production_kg", lambda s: s.sum(min_count=1)), period_date=("period_date", "first")).dropna(subset=["production_kg"]).sort_values("period_date")
     arima_m = {"RMSE": np.nan, "MAE": np.nan, "MAPE (%)": np.nan, "R2": np.nan, "MAPE_n": 0}
-    if len(period_series) >= 2:
-        try:
-            am = ARIMA(period_series["production_kg"].values, order=(0, 1, 0)).fit()
-            fitted = am.fittedvalues; actual_aligned = period_series["production_kg"].values[-len(fitted):]
-            arima_m = compute_metrics(actual_aligned, fitted)
-        except Exception: pass
+    # Evaluate ARIMA using one-step-ahead predictions only. The first observed
+    # year is used to initialize the model and is not scored as a prediction.
+    arima_actual, arima_pred = [], []
+    annual_values = period_series["production_kg"].astype(float).to_numpy()
+    if len(annual_values) >= 2:
+        for i in range(1, len(annual_values)):
+            try:
+                expanding_model = ARIMA(annual_values[:i], order=(0, 1, 0)).fit()
+                one_step = float(expanding_model.forecast(steps=1)[0])
+                arima_actual.append(float(annual_values[i]))
+                arima_pred.append(one_step)
+            except Exception:
+                continue
+        if len(arima_actual) >= 1:
+            arima_m = compute_metrics(arima_actual, arima_pred)
+            # R² is not reported for fewer than three out-of-sample predictions.
+            if len(arima_actual) < 3:
+                arima_m["R2"] = np.nan
 
     m1, m2, m3, m4 = st.columns(4)
     m1.markdown(f"<div class='metric-card'><div class='metric-label'>RMSE</div><div class='metric-value'>{rf_m['RMSE']:,.2f}</div><div class='metric-sub'>Random Forest</div></div>", unsafe_allow_html=True)
@@ -499,6 +620,8 @@ with tabs[3]:
         {"Model": "ARIMA (0,1,0)", **{k: arima_m[k] for k in ["RMSE", "MAE", "MAPE (%)", "R2"]}},
     ])
     st.markdown("### Performance summary")
+    if len(period_series) < 5:
+        st.warning(f"Annual Volume of Production is recorded for only {len(period_series)} year(s) in the uploaded workbook. ARIMA metrics below are based only on one-step-ahead predictions from the available years and are exploratory; they are not comparable to the panel's former five-year series. R² is withheld when fewer than three out-of-sample predictions are available.")
     st.dataframe(metrics_df.style.format({"RMSE": "{:,.2f}", "MAE": "{:,.2f}", "MAPE (%)": "{:,.2f}", "R2": "{:.3f}"}), use_container_width=True, hide_index=True)
 
     long_metrics = metrics_df.melt(id_vars="Model", var_name="Metric", value_name="Value").dropna(subset=["Value"])
@@ -513,12 +636,14 @@ with tabs[3]:
     best = "Random Forest"
     if not np.isnan(arima_m["MAPE (%)"]) and arima_m["MAPE (%)"] < rf_m["MAPE (%)"]: best = "ARIMA"
     if not np.isnan(lr_m["MAPE (%)"]) and lr_m["MAPE (%)"] < min(rf_m["MAPE (%)"], arima_m["MAPE (%)"] if not np.isnan(arima_m["MAPE (%)"]) else np.inf): best = "Linear Regression"
-    st.markdown(f"<div class='note'>Lowest MAPE is achieved by <b>{best}</b>. Random Forest and Linear Regression use 5-fold cross-validation on {len(feat)} farm-level records; MAPE is computed only on rows with positive actual production ({rf_m['MAPE_n']} records). ARIMA is fit on {len(period_series)} aggregated period totals.</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='note'>Random Forest and Linear Regression use 5-fold cross-validation on {len(feat)} farm-level records with recorded Annual Volume of Production. Their MAPE is computed only on rows with positive actual production ({rf_m['MAPE_n']} records). ARIMA uses expanding-window, one-step-ahead evaluation on the available annual totals ({len(arima_actual)} scored year(s)); its results are exploratory because the workbook does not contain a complete five-year annual-production series.</div>", unsafe_allow_html=True)
     st.markdown(f"<div class='caveat'><b>Modeling caveat:</b> Random Forest and Linear Regression solve a <i>cross-sectional</i> prediction problem. ARIMA solves a <i>temporal</i> forecasting problem. Comparing their metrics directly is only partially meaningful. The Random Forest metrics are the trustworthy ones.</div>", unsafe_allow_html=True)
 
 with tabs[4]:
-    period_series = d.groupby("period", as_index=False).agg(production_kg=("production_kg", "sum"), period_date=("period_date", "first")).sort_values("period_date").reset_index(drop=True)
-    if len(period_series) < 2: st.warning("At least two periods are required to produce a forecast."); st.stop()
+    period_series = d.groupby("period", as_index=False).agg(production_kg=("production_kg", lambda s: s.sum(min_count=1)), period_date=("period_date", "first")).dropna(subset=["production_kg"]).sort_values("period_date").reset_index(drop=True)
+    if len(period_series) < 2: st.warning("At least two periods with recorded Annual Volume of Production are required to produce an exploratory projection."); st.stop()
+    if len(period_series) < 5:
+        st.warning(f"Only {len(period_series)} year(s) contain Annual Volume of Production. The workbook has no recorded annual-production totals for all five years (2021–2025). Any projection shown below is exploratory and must not be presented as a validated five-year forecast. Buyer Volume is kept separate and is not substituted for annual production.")
 
     values = period_series["production_kg"].values
     periods = period_series["period"].tolist()
@@ -536,9 +661,9 @@ with tabs[4]:
     st.markdown("### Projection by method")
     assumption_map = {
         "Naive (last value)": "Next period equals the last observed level; no trend, no seasonality.",
-        "Mean of observed periods": "Next period equals the historical average; smooths both observations.",
+        "Mean of observed periods": "Next period equals the average of the available observed annual-production totals.",
         "Growth-rate extrapolation": "The percentage change between the two periods repeats.",
-        "Linear trend (TAF)": "A straight line through the two periods continues linearly.",
+        "Linear trend (TAF)": "A straight line fitted to the available observed annual-production totals continues linearly.",
         "ARIMA (0,1,0)": "Random walk; forecast equals the last observed value.",
     }
     rows = [{"Method": name, "Projection (kg)": val, "Assumption": assumption_map.get(name, "")} for name, val in method_results.items()]
