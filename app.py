@@ -5,7 +5,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression
-from sklearn.model_selection import KFold, cross_val_predict
+from sklearn.model_selection import KFold, GroupKFold, cross_val_predict
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import OneHotEncoder
 from sklearn.impute import SimpleImputer
@@ -632,6 +632,61 @@ with tabs[3]:
     lr_pred = cross_val_predict(lr_pipeline, X, y, cv=kf)
     lr_m = compute_metrics(y, lr_pred)
 
+    # Additional validation designs: chronological holdout and farmer-name grouped CV.
+    # These are supplemental checks; the original shuffled 5-fold metrics above remain unchanged.
+    feat_dates = pd.to_datetime(feat["period_date"], errors="coerce")
+    valid_dates = feat_dates.notna()
+    chronological_rows = None
+    chronological_results = []
+    if valid_dates.sum() > 0:
+        latest_date = feat_dates[valid_dates].max()
+        train_mask = valid_dates & (feat_dates < latest_date)
+        test_mask = valid_dates & (feat_dates == latest_date)
+        if train_mask.sum() >= 5 and test_mask.sum() >= 2:
+            chronological_rows = {
+                "train_mask": train_mask.to_numpy(),
+                "test_mask": test_mask.to_numpy(),
+                "train_label": str(feat.loc[train_mask, "period"].iloc[0]) + " to " + str(feat.loc[train_mask, "period"].iloc[-1]),
+                "test_label": str(feat.loc[test_mask, "period"].iloc[0]),
+            }
+            for model_name, estimator in [
+                ("Random Forest", RandomForestRegressor(n_estimators=300, random_state=42, n_jobs=-1)),
+                ("Linear Regression", LinearRegression()),
+            ]:
+                chronological_pipeline = make_model_pipeline(estimator)
+                chronological_pipeline.fit(X.loc[train_mask], y[train_mask])
+                chronological_prediction = chronological_pipeline.predict(X.loc[test_mask])
+                chronological_metric = compute_metrics(y[test_mask], chronological_prediction)
+                chronological_results.append({
+                    "Validation": "Chronological holdout",
+                    "Model": model_name,
+                    "Training period": chronological_rows["train_label"],
+                    "Test period": chronological_rows["test_label"],
+                    "Training records": int(train_mask.sum()),
+                    "Test records": int(test_mask.sum()),
+                    **{k: chronological_metric[k] for k in ["RMSE", "MAE", "MAPE (%)", "R2"]},
+                })
+
+    grouped_results = []
+    group_keys = feat["farmer_key"].fillna(pd.Series([f"unknown_row_{i}" for i in range(len(feat))], index=feat.index)).astype(str)
+    n_groups = int(group_keys.nunique())
+    if n_groups >= 5:
+        grouped_cv = GroupKFold(n_splits=5)
+        for model_name, estimator in [
+            ("Random Forest", RandomForestRegressor(n_estimators=300, random_state=42, n_jobs=-1)),
+            ("Linear Regression", LinearRegression()),
+        ]:
+            grouped_pipeline = make_model_pipeline(estimator)
+            grouped_prediction = cross_val_predict(grouped_pipeline, X, y, cv=grouped_cv, groups=group_keys)
+            grouped_metric = compute_metrics(y, grouped_prediction)
+            grouped_results.append({
+                "Validation": "5-fold farmer-name grouped CV",
+                "Model": model_name,
+                "Groups": n_groups,
+                "Records": len(feat),
+                **{k: grouped_metric[k] for k in ["RMSE", "MAE", "MAPE (%)", "R2"]},
+            })
+
     period_series = d.groupby("period", as_index=False).agg(production_kg=("production_kg", lambda s: s.sum(min_count=1)), period_date=("period_date", "first")).dropna(subset=["production_kg"]).sort_values("period_date")
     arima_m = {"RMSE": np.nan, "MAE": np.nan, "MAPE (%)": np.nan, "R2": np.nan, "MAPE_n": 0}
     # Evaluate ARIMA using one-step-ahead predictions only. The first observed
@@ -668,6 +723,32 @@ with tabs[3]:
     farm_summary = metrics_df[metrics_df["Model"].isin(["Random Forest", "Linear Regression"])].copy()
     farm_summary.insert(1, "Evaluation records", len(feat))
     st.dataframe(farm_summary.style.format({"RMSE": "{:,.2f}", "MAE": "{:,.2f}", "MAPE (%)": "{:,.2f}", "R2": "{:.3f}"}), use_container_width=True, hide_index=True)
+
+    st.markdown("### Additional validation checks")
+    st.caption("The original shuffled 5-fold cross-validation results above are retained unchanged. The checks below test different generalization scenarios and should be interpreted separately.")
+    if chronological_results:
+        st.markdown("#### Chronological holdout (earlier years → latest year)")
+        chronological_df = pd.DataFrame(chronological_results)
+        st.dataframe(chronological_df.style.format({"RMSE": "{:,.2f}", "MAE": "{:,.2f}", "MAPE (%)": "{:,.2f}", "R2": "{:.3f}"}), use_container_width=True, hide_index=True)
+        st.info(
+            f"Chronological test: trained on {chronological_rows['train_label']} "
+            f"({int(chronological_rows['train_mask'].sum())} records) and tested on "
+            f"{chronological_rows['test_label']} ({int(chronological_rows['test_mask'].sum())} records). "
+            "This is a more realistic check of later-year performance, but it is still a single holdout year."
+        )
+    else:
+        st.warning("Chronological holdout was not calculated: there are not enough dated training or latest-period test records.")
+
+    if grouped_results:
+        st.markdown("#### Farmer-name grouped 5-fold cross-validation")
+        grouped_df = pd.DataFrame(grouped_results)
+        st.dataframe(grouped_df.style.format({"RMSE": "{:,.2f}", "MAE": "{:,.2f}", "MAPE (%)": "{:,.2f}", "R2": "{:.3f}"}), use_container_width=True, hide_index=True)
+        st.caption(
+            f"Records sharing the same normalized farmer name are kept in the same fold ({n_groups} distinct name keys). "
+            "Names are only a matching proxy, not verified unique farmer IDs; spelling variants or different people with the same name may affect grouping."
+        )
+    else:
+        st.warning("Farmer-name grouped validation requires at least five distinct farmer-name groups.")
     if len(period_series) < 5:
         st.warning(f"Annual Volume of Production is recorded for only {len(period_series)} year(s) in the uploaded workbook. ARIMA metrics are based only on one-step-ahead predictions from the available years and are exploratory. R² is withheld when fewer than three out-of-sample predictions are available.")
 
