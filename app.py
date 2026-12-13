@@ -316,7 +316,7 @@ def clean_data(df):
         df["last"].fillna("") + ", " +
         df["first"].fillna("") + " " +
         df["middle"].fillna("")
-    ).str.replace(r"\\s+", " ", regex=True).str.strip(", ")
+    ).str.replace(r"\s+", " ", regex=True).str.strip(", ")
 
     df["farmer_key"] = [
         make_farmer_key(last, first, middle)
@@ -335,7 +335,7 @@ def clean_data(df):
     )
 
     period_text = df["period"].astype(str).str.strip()
-    annual_mask = period_text.str.fullmatch(r"20\\d{2}", na=False)
+    annual_mask = period_text.str.fullmatch(r"20\d{2}", na=False)
     df["period_date"] = pd.to_datetime(
         period_text, format="%B %Y", errors="coerce"
     )
@@ -536,7 +536,7 @@ with tabs[0]:
         var_counts = d[d["variety"] != "Unknown"]["variety"].value_counts().reset_index(); var_counts.columns = ["variety", "count"]
         if len(var_counts) > 0:
             fig = px.pie(var_counts, names="variety", values="count", hole=0.55, color_discrete_sequence=[C_PRIMARY, C_ACCENT, C_TERTIARY])
-            fig.update_layout(title="Variety distribution"); st.plotly_chart(style_plot(fig), use_container_width=True)
+            fig.update_layout(title="Farm-record distribution by variety"); st.plotly_chart(style_plot(fig), use_container_width=True)
 
     b_agg = d.groupby("farm_barangay", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), farmers=("period", "size")).sort_values("production", ascending=False)
     fig = px.bar(b_agg, x="farm_barangay", y="production", color="production", color_continuous_scale=["#dbeafe", C_PRIMARY, "#1e293b"], text_auto=".2s")
@@ -546,24 +546,45 @@ with tabs[0]:
         top = b_agg.iloc[0]; st.markdown(f"<div class='note'>Highest producing barangay is <b>{top['farm_barangay']}</b> with {top['production']:,.0f} kg from {int(top['farmers'])} farmer records.</div>", unsafe_allow_html=True)
 
 with tabs[1]:
-    p_agg = d.groupby("period", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), trees=("no_of_trees", "sum"), farmers=("period", "size"), period_date=("period_date", "first")).sort_values("period_date")
+    p_agg = d.groupby("period", as_index=False).agg(
+        production=("production_kg", lambda s: s.sum(min_count=1)),
+        trees=("no_of_trees", "sum"), records=("period", "size"),
+        period_date=("period_date", "first")
+    ).sort_values("period_date")
+    p_agg["average_per_record"] = p_agg["production"] / p_agg["records"]
+    year_labels = p_agg["period"].astype(str).tolist()
     fig = go.Figure()
-    fig.add_trace(go.Scatter(x=p_agg["period"], y=p_agg["production"], mode="lines+markers", line=dict(color=C_PRIMARY, width=3), marker=dict(size=12, color=C_ACCENT), fill="tozeroy", fillcolor="rgba(30,58,138,0.10)", name="Production (kg)"))
-    fig.update_layout(title="Production direction across periods", xaxis_title="", yaxis_title="Production (kg)")
+    fig.add_trace(go.Scatter(x=year_labels, y=p_agg["production"], mode="lines+markers+text",
+        text=p_agg["production"].map(lambda v: f"{v:,.0f}" if pd.notna(v) else "Not recorded"),
+        textposition="top center", line=dict(color=C_PRIMARY, width=3), marker=dict(size=12, color=C_ACCENT),
+        fill="tozeroy", fillcolor="rgba(30,58,138,0.10)", name="Annual production"))
+    fig.update_layout(title="Annual production by year", xaxis_title="Year", yaxis_title="Annual production (kg)",
+        xaxis=dict(type="category", categoryorder="array", categoryarray=year_labels))
     st.plotly_chart(style_plot(fig, height=360), use_container_width=True)
 
-    if len(p_agg) >= 2:
+    fig_avg = px.bar(p_agg, x=p_agg["period"].astype(str), y="average_per_record", text_auto=".2f",
+        color_discrete_sequence=[C_TERTIARY])
+    fig_avg.update_layout(title="Average annual production per farm record", xaxis_title="Year",
+        yaxis_title="Average production per farm record (kg)", xaxis=dict(type="category", categoryorder="array", categoryarray=year_labels))
+    st.plotly_chart(style_plot(fig_avg, height=340), use_container_width=True)
+
+    if len(p_agg) >= 2 and p_agg["production"].notna().all():
         first_v, last_v = p_agg["production"].iloc[0], p_agg["production"].iloc[-1]
         pct = ((last_v - first_v) / first_v * 100) if first_v > 0 else np.nan
         direction = "increase" if pct > 0 else ("decrease" if pct < 0 else "no change")
-        st.markdown(f"<div class='note'>Aggregated production shows a {direction} of {abs(pct):.1f}% between {p_agg['period'].iloc[0]} and {p_agg['period'].iloc[-1]}. With only {len(p_agg)} observation periods, the seasonal component cannot be fully estimated.</div>", unsafe_allow_html=True)
+        record_change = int(p_agg["records"].iloc[-1]) - int(p_agg["records"].iloc[0])
+        st.markdown(f"<div class='note'>Aggregate annual production shows a {direction} of {abs(pct):.1f}% from {p_agg['period'].iloc[0]} to {p_agg['period'].iloc[-1]}. However, the number of farm records changed from {int(p_agg['records'].iloc[0])} to {int(p_agg['records'].iloc[-1])} (a difference of {record_change:+,}). Therefore, changes in annual totals should be interpreted alongside the number of records and the average production per record. Five annual observations do not establish a reliable seasonal pattern or long-term trend.</div>", unsafe_allow_html=True)
 
     col1, col2 = st.columns(2)
     with col1:
-        cs = d.groupby("cropping_system", as_index=False)["production_kg"].sum(min_count=1)
-        fig = px.bar(cs, x="cropping_system", y="production_kg", color="cropping_system", color_discrete_map={"Monocrop": C_PRIMARY, "Intercrop": C_ACCENT, "Unknown": "#94a3b8"})
-        fig.update_layout(title="Production by cropping system", xaxis_title="", yaxis_title="Production (kg)", showlegend=False)
-        st.plotly_chart(style_plot(fig, height=340), use_container_width=True)
+        cs = d.groupby("cropping_system", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), records=("period", "size"))
+        if len(cs) == 1:
+            only = cs.iloc[0]
+            st.markdown(f"<div class='quality'><b>Cropping system:</b> All {int(only['records']):,} selected farm records are classified as {only['cropping_system']}. No cropping-system comparison is possible in this dataset.</div>", unsafe_allow_html=True)
+        else:
+            fig = px.bar(cs, x="cropping_system", y="production", color="cropping_system", color_discrete_map={"Monocrop": C_PRIMARY, "Intercrop": C_ACCENT, "Unknown": "#94a3b8"})
+            fig.update_layout(title="Production by cropping system", xaxis_title="", yaxis_title="Production (kg)", showlegend=False)
+            st.plotly_chart(style_plot(fig, height=340), use_container_width=True)
     with col2:
         sc = d.dropna(subset=["no_of_trees", "production_kg"])
         if len(sc) > 0:
@@ -578,22 +599,22 @@ with tabs[1]:
 
 with tabs[2]:
     st.markdown("### Production by variety")
-    var_agg = d.groupby("variety", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), farmers=("period", "size"), avg_yield=("production_kg", "mean")).sort_values("production", ascending=False)
-    st.dataframe(var_agg.rename(columns={"variety": "Variety", "production": "Total production (kg)", "farmers": "Farm records", "avg_yield": "Average yield (kg)"}).style.format({"Total production (kg)": "{:,.0f}", "Average yield (kg)": "{:,.1f}"}), use_container_width=True, hide_index=True)
+    var_agg = d.groupby("variety", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), farmers=("period", "size"), avg_production_per_record=("production_kg", "mean")).sort_values("production", ascending=False)
+    st.dataframe(var_agg.rename(columns={"variety": "Variety", "production": "Total production (kg)", "farmers": "Farm records", "avg_production_per_record": "Average production per farm record (kg)"}).style.format({"Total production (kg)": "{:,.0f}", "Average production per farm record (kg)": "{:,.1f}"}), use_container_width=True, hide_index=True)
 
     st.markdown("### Production by cropping system")
-    cs_agg = d.groupby("cropping_system", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), farmers=("period", "size"), avg_yield=("production_kg", "mean"))
-    st.dataframe(cs_agg.rename(columns={"cropping_system": "Cropping system", "production": "Total production (kg)", "farmers": "Farm records", "avg_yield": "Average yield (kg)"}).style.format({"Total production (kg)": "{:,.0f}", "Average yield (kg)": "{:,.1f}"}), use_container_width=True, hide_index=True)
+    cs_agg = d.groupby("cropping_system", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), farmers=("period", "size"), avg_production_per_record=("production_kg", "mean"))
+    st.dataframe(cs_agg.rename(columns={"cropping_system": "Cropping system", "production": "Total production (kg)", "farmers": "Farm records", "avg_production_per_record": "Average production per farm record (kg)"}).style.format({"Total production (kg)": "{:,.0f}", "Average production per farm record (kg)": "{:,.1f}"}), use_container_width=True, hide_index=True)
 
     st.markdown("### Production by barangay")
-    brgy_agg = d.groupby("farm_barangay", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), farmers=("period", "size"), avg_yield=("production_kg", "mean")).sort_values("production", ascending=False)
-    st.dataframe(brgy_agg.rename(columns={"farm_barangay": "Barangay", "production": "Total production (kg)", "farmers": "Farm records", "avg_yield": "Average yield (kg)"}).style.format({"Total production (kg)": "{:,.0f}", "Average yield (kg)": "{:,.1f}"}), use_container_width=True, hide_index=True)
+    brgy_agg = d.groupby("farm_barangay", as_index=False).agg(production=("production_kg", lambda s: s.sum(min_count=1)), farmers=("period", "size"), avg_production_per_record=("production_kg", "mean")).sort_values("production", ascending=False)
+    st.dataframe(brgy_agg.rename(columns={"farm_barangay": "Barangay", "production": "Total production (kg)", "farmers": "Farm records", "avg_production_per_record": "Average production per farm record (kg)"}).style.format({"Total production (kg)": "{:,.0f}", "Average production per farm record (kg)": "{:,.1f}"}), use_container_width=True, hide_index=True)
 
-    corr_frame = d.dropna(subset=["no_of_trees", "production_kg", "cropping_density"])
-    if len(corr_frame) > 2:
-        corr_trees = corr_frame["no_of_trees"].corr(corr_frame["production_kg"])
-        corr_dens = corr_frame["cropping_density"].corr(corr_frame["production_kg"])
-        st.markdown(f"<div class='note'>Pearson correlation between number of trees and production is {corr_trees:.3f}. Correlation between cropping density and production is {corr_dens:.3f}.</div>", unsafe_allow_html=True)
+    tree_corr_frame = d.dropna(subset=["no_of_trees", "production_kg"])
+    density_corr_frame = d.dropna(subset=["cropping_density", "production_kg"])
+    corr_trees = tree_corr_frame["no_of_trees"].corr(tree_corr_frame["production_kg"]) if len(tree_corr_frame) > 2 else np.nan
+    corr_dens = density_corr_frame["cropping_density"].corr(density_corr_frame["production_kg"]) if len(density_corr_frame) > 2 else np.nan
+    st.markdown(f"<div class='note'>Pearson correlation between number of trees and annual production: <b>{corr_trees:.3f}</b> (n = {len(tree_corr_frame)} records). Pearson correlation between cropping density and annual production: <b>{corr_dens:.3f}</b> (n = {len(density_corr_frame)} records). Each correlation uses its own available complete cases; missing cropping density does not remove a record from the tree-count correlation. Correlation does not establish causation.</div>", unsafe_allow_html=True)
 
     crosstab = pd.crosstab(d["farm_barangay"], d["cropping_system"])
     if crosstab.size > 0:
@@ -643,14 +664,27 @@ with tabs[3]:
         {"Model": "Linear Regression", **{k: lr_m[k] for k in ["RMSE", "MAE", "MAPE (%)", "R2"]}},
         {"Model": "ARIMA (0,1,0)", **{k: arima_m[k] for k in ["RMSE", "MAE", "MAPE (%)", "R2"]}},
     ])
-    st.markdown("### Performance summary")
+    st.markdown("### Farm-level performance summary")
+    farm_summary = metrics_df[metrics_df["Model"].isin(["Random Forest", "Linear Regression"])].copy()
+    farm_summary.insert(1, "Evaluation records", len(feat))
+    st.dataframe(farm_summary.style.format({"RMSE": "{:,.2f}", "MAE": "{:,.2f}", "MAPE (%)": "{:,.2f}", "R2": "{:.3f}"}), use_container_width=True, hide_index=True)
     if len(period_series) < 5:
-        st.warning(f"Annual Volume of Production is recorded for only {len(period_series)} year(s) in the uploaded workbook. ARIMA metrics below are based only on one-step-ahead predictions from the available years and are exploratory; they are not comparable to the panel's former five-year series. R² is withheld when fewer than three out-of-sample predictions are available.")
-    st.dataframe(metrics_df.style.format({"RMSE": "{:,.2f}", "MAE": "{:,.2f}", "MAPE (%)": "{:,.2f}", "R2": "{:.3f}"}), use_container_width=True, hide_index=True)
+        st.warning(f"Annual Volume of Production is recorded for only {len(period_series)} year(s) in the uploaded workbook. ARIMA metrics are based only on one-step-ahead predictions from the available years and are exploratory. R² is withheld when fewer than three out-of-sample predictions are available.")
 
-    long_metrics = metrics_df.melt(id_vars="Model", var_name="Metric", value_name="Value").dropna(subset=["Value"])
-    fig = px.bar(long_metrics, x="Metric", y="Value", color="Model", barmode="group", text_auto=".2f", color_discrete_map={"Random Forest": C_PRIMARY, "Linear Regression": C_TERTIARY, "ARIMA (0,1,0)": C_ACCENT})
-    fig.update_layout(title="Metric comparison across models"); st.plotly_chart(style_plot(fig, height=380), use_container_width=True)
+    st.markdown("#### Farm-level model metrics (5-fold cross-validation)")
+    farm_metrics = metrics_df[metrics_df["Model"].isin(["Random Forest", "Linear Regression"])].melt(id_vars="Model", var_name="Metric", value_name="Value")
+    for metric in ["RMSE", "MAE", "MAPE (%)", "R2"]:
+        metric_data = farm_metrics[farm_metrics["Metric"] == metric]
+        fig = px.bar(metric_data, x="Model", y="Value", color="Model", text_auto=".3f",
+            color_discrete_map={"Random Forest": C_PRIMARY, "Linear Regression": C_TERTIARY})
+        fig.update_layout(title=f"Farm-level {metric}", showlegend=False, xaxis_title="", yaxis_title=metric)
+        st.plotly_chart(style_plot(fig, height=260), use_container_width=True)
+    st.markdown("#### Annual-total time-series metric (expanding-window one-step-ahead evaluation)")
+    if len(arima_actual) >= 1:
+        st.dataframe(pd.DataFrame([{"Model": "ARIMA (0,1,0)", "Available annual observations": len(annual_values), "Scored annual predictions": len(arima_actual), **{k: arima_m[k] for k in ["RMSE", "MAE", "MAPE (%)", "R2"]}}]).style.format({"RMSE": "{:,.2f}", "MAE": "{:,.2f}", "MAPE (%)": "{:,.2f}", "R2": "{:.3f}"}), use_container_width=True, hide_index=True)
+        st.caption("ARIMA is evaluated on annual totals, not individual farm records. Its errors are in kilograms of annual production and must not be ranked directly against farm-level model errors.")
+    else:
+        st.warning("ARIMA could not be evaluated from the available annual totals.")
 
     rf_full = make_model_pipeline(RandomForestRegressor(n_estimators=300, random_state=42, n_jobs=-1)).fit(X, y)
     transformed_names = rf_full.named_steps["preprocessor"].get_feature_names_out()
@@ -671,11 +705,8 @@ with tabs[3]:
     fig = px.bar(imp, x="Importance", y="Feature", orientation="h", color="Importance", color_continuous_scale=["#dbeafe", C_PRIMARY, "#1e293b"])
     fig.update_layout(title="Random Forest feature importance", coloraxis_showscale=False, yaxis_title=""); st.plotly_chart(style_plot(fig, height=340), use_container_width=True)
 
-    best = "Random Forest"
-    if not np.isnan(arima_m["MAPE (%)"]) and arima_m["MAPE (%)"] < rf_m["MAPE (%)"]: best = "ARIMA"
-    if not np.isnan(lr_m["MAPE (%)"]) and lr_m["MAPE (%)"] < min(rf_m["MAPE (%)"], arima_m["MAPE (%)"] if not np.isnan(arima_m["MAPE (%)"]) else np.inf): best = "Linear Regression"
     density_missing = int(feat["cropping_density"].isna().sum())
-    st.markdown(f"<div class='note'>Random Forest and Linear Regression use 5-fold cross-validation on {len(feat)} farm-level records. Numeric missing values are median-imputed with missingness indicators; nominal categories are most-frequent-imputed and one-hot encoded. Cropping density is missing in {density_missing} records. ARIMA uses expanding-window, one-step-ahead evaluation on the five annual totals (four scored years); the time-series results are exploratory because the series contains only five annual observations.</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='note'>Random Forest and Linear Regression use 5-fold cross-validation on {len(feat)} farm-level records. Numeric missing values are median-imputed with missingness indicators; nominal categories are most-frequent-imputed and one-hot encoded. Cropping density is missing in {density_missing} records. ARIMA uses expanding-window, one-step-ahead evaluation on {len(annual_values)} available annual totals ({len(arima_actual)} scored predictions); the time-series results are exploratory because the series contains only a few annual observations.</div>", unsafe_allow_html=True)
     # Sensitivity analysis: omit the single largest production observation for
     # this diagnostic only; retain it in the primary model and descriptive totals.
     max_row_index = feat["production_kg"].idxmax()
@@ -702,21 +733,13 @@ with tabs[4]:
     last_value, last_period = float(values[-1]), periods[-1]
     method_results = forecast_all_methods(values, periods)
 
-    feat, X, y = build_features(d)
-    rf_next = np.nan
-    if X is not None and len(feat) >= 10:
-        kf = KFold(n_splits=5, shuffle=True, random_state=42)
-        rf = make_model_pipeline(RandomForestRegressor(n_estimators=300, random_state=42, n_jobs=-1))
-        oof_pred = cross_val_predict(rf, X, y, cv=kf)
-        rf_next = float(np.clip(oof_pred, 0, None).sum())
-
     st.markdown("### Projection by method")
     assumption_map = {
-        "Naive (last value)": "2026 estimate equals the 2025 observed level; no trend or seasonality.",
-        "Mean of observed periods": "2026 estimate equals the mean of the 2021–2025 annual totals.",
-        "Growth-rate extrapolation": "The latest annual percentage change is extended one period to 2026.",
-        "Linear trend (TAF)": "A straight line fitted to 2021–2025 annual totals is extrapolated to 2026.",
-        "ARIMA (0,1,0)": "ARIMA (0,1,0) random-walk forecast for 2026 equals the last observed value.",
+        "Naive (last value)": f"The next-period estimate equals the latest observed annual level ({last_period}); no trend or seasonality is assumed.",
+        "Mean of observed periods": f"2026 estimate equals the mean of the {len(values)} available annual totals.",
+        "Growth-rate extrapolation": "The latest observed annual percentage change is extended one period ahead.",
+        "Linear trend (TAF)": f"A straight line fitted to the {len(values)} available annual totals is extrapolated one period ahead.",
+        "ARIMA (0,1,0)": "The ARIMA (0,1,0) random-walk forecast equals the last observed value.",
     }
     rows = [{"Method": name, "Projection (kg)": val, "Assumption": assumption_map.get(name, "")} for name, val in method_results.items()]
     st.dataframe(pd.DataFrame(rows).style.format({"Projection (kg)": "{:,.0f}"}), use_container_width=True, hide_index=True)
@@ -733,9 +756,7 @@ with tabs[4]:
     for name, val in method_results.items():
         if np.isnan(val): continue
         fig.add_trace(go.Scatter(x=[last_period, next_label], y=[last_value, val], mode="lines+markers", name=name, line=dict(color=projection_colors[name], width=2, dash=projection_dash[name]), marker=dict(size=10)))
-    if not np.isnan(rf_next):
-        fig.add_trace(go.Scatter(x=[next_label], y=[rf_next], mode="markers", name="RF out-of-fold total", marker=dict(size=18, color=C_TERTIARY, symbol="star", line=dict(width=2, color="white"))))
-    fig.update_layout(title="Production trajectory with all projection methods", xaxis_title="", yaxis_title="Production (kg)")
+    fig.update_layout(title="Annual production and exploratory next-period projections", xaxis_title="Year", yaxis_title="Annual production (kg)", xaxis=dict(type="category"))
     st.plotly_chart(style_plot(fig, height=500), use_container_width=True)
 
     trend_val, growth_val, naive_val = method_results["Linear trend (TAF)"], method_results["Growth-rate extrapolation"], method_results["Naive (last value)"]
@@ -744,7 +765,4 @@ with tabs[4]:
     if not np.isnan(growth_val): c2.markdown(f"<div class='metric-card'><div class='metric-label'>Growth-rate</div><div class='metric-value'>{max(0, growth_val):,.0f} kg</div><div class='metric-sub'>same % change</div></div>", unsafe_allow_html=True)
     c3.markdown(f"<div class='metric-card'><div class='metric-label'>Naive</div><div class='metric-value'>{naive_val:,.0f} kg</div><div class='metric-sub'>last observed level</div></div>", unsafe_allow_html=True)
 
-    if not np.isnan(rf_next):
-        st.markdown(f"<div class='metric-card'><div class='metric-label'>Random Forest out-of-fold total</div><div class='metric-value'>{rf_next:,.0f} kg</div><div class='metric-sub'>aggregated across current farm profiles, not a temporal forecast</div></div>", unsafe_allow_html=True)
-
-    st.markdown(f"<div class='caveat'><b>Forecast interpretation:</b> The five annual observations (2021–2025) support only an exploratory one-year-ahead estimate for 2026. ARIMA(0,1,0) is a random-walk specification and returns the last observed level. The methods rely on different assumptions; report their range and limitations rather than treating any one estimate as certain.</div>", unsafe_allow_html=True)
+    st.markdown(f"<div class='caveat'><b>Forecast interpretation:</b> The {len(values)} available annual observations support only an exploratory one-period-ahead estimate for {next_label}. ARIMA(0,1,0) is a random-walk specification and returns the last observed level. The methods rely on different assumptions; report their range and limitations rather than treating any one estimate as certain.</div>", unsafe_allow_html=True)
